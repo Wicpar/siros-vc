@@ -10,12 +10,12 @@ import (
 	"testing"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
 	"github.com/sirosfoundation/siros-vc/internal/registry/apiv1"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/sessions"

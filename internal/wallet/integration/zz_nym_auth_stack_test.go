@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/jwktest"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/walletflow"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/jwktest"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/walletflow"
 	"github.com/sirosfoundation/siros-vc/pkg/trust"
 
 	"github.com/fxamacker/cbor/v2"

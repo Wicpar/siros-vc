@@ -21,12 +21,12 @@ A separate `go-didcomm2` project was started to implement DIDComm Messaging v2.1
 
 ## Decision
 
-Integrate DIDComm v2.1 implementation into the `vc` project as `pkg/didcomm/` rather than maintaining a separate repository.
+Integrate DIDComm v2.1 implementation into the `vc` project as `internal/didcomm/` rather than maintaining a separate repository.
 
 ### Package Structure
 
 ```
-pkg/didcomm/
+internal/didcomm/
 ├── message/      # Plaintext, signed, encrypted messages
 ├── crypto/       # JWE (ECDH-ES, ECDH-1PU), JWS operations
 ├── transport/    # HTTP, WebSocket transports

@@ -77,7 +77,7 @@ This is what turns "reference implementation" into "deployable service".
 
 From [docs/SECURITY_HARDENING_TODO.md](SECURITY_HARDENING_TODO.md):
 
-- `pkg/httphelpers/safe_transport.go` — SSRF-safe outbound `http.Transport`
+- `internal/httphelpers/safe_transport.go` — SSRF-safe outbound `http.Transport`
   used by `pkg/revocation`, `pkg/trust/jwks_resolver`, `pkg/mdoc/status`,
   eduAPI, and OIDC/SAML metadata fetching
 - Optional issuer allowlist for Status List Token verification

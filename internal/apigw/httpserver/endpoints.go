@@ -8,7 +8,7 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 

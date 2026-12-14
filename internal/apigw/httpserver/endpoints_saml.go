@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/credential"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 

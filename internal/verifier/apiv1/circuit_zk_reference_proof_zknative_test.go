@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/circuits"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/verifier"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/circuits"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 )
 

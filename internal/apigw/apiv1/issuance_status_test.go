@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"

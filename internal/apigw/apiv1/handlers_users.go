@@ -7,11 +7,11 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 )
 
 // UserAuthenticSourceLookup resolves which authentic sources are available for a session,

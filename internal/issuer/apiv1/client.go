@@ -12,19 +12,19 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/sirosfoundation/siros-vc/internal/base64url"
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
+	"github.com/sirosfoundation/siros-vc/internal/grpchelpers"
 	"github.com/sirosfoundation/siros-vc/internal/issuer/auditlog"
-	"github.com/sirosfoundation/siros-vc/pkg/base64url"
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
-	"github.com/sirosfoundation/siros-vc/pkg/grpchelpers"
+	"github.com/sirosfoundation/siros-vc/internal/status"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc/zkcircuit"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/pki"
-	"github.com/sirosfoundation/siros-vc/pkg/status"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"google.golang.org/grpc"
 )

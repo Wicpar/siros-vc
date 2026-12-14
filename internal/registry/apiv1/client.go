@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/sirosfoundation/siros-vc/internal/registry/db"
+	"github.com/sirosfoundation/siros-vc/internal/status"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/status"
 )
 
 // TokenStatusListIssuer defines the interface for the Token Status List issuer service

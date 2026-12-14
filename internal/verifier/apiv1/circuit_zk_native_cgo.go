@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/circuits"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/verifier"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/circuits"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 )
 
@@ -298,7 +298,7 @@ func (c *Client) circuitZkVerifier(ctx context.Context, systemID, config, issuer
 // parameters at all: it derives the verifier key from them, so the
 // artifact digest the allowlist already pins is the circuit's whole
 // identity, and there is nothing else for an entry to name. That is
-// why pkg/nymauth/circuits REFUSES a Vega entry that carries Ligero
+// why internal/nymauth/circuits REFUSES a Vega entry that carries Ligero
 // parameters - they would be configuration nothing ever reads.
 //
 // Taken from the ENTRY rather than from the presented system_id. The

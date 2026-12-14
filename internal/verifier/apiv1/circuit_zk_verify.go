@@ -9,9 +9,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 )
 

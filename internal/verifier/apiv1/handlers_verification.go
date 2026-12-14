@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"

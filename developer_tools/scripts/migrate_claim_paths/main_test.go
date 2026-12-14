@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 
 	"github.com/goccy/go-yaml/lexer"
@@ -22,7 +22,7 @@ import (
 
 // legacyDir holds the earlier release's version of each in-repo
 // configuration and presentation request file.
-const legacyDir = "../../../pkg/configuration/testdata/legacy"
+const legacyDir = "../../../internal/configuration/testdata/legacy"
 
 // The converter rewrites the earlier release's files into files that load
 // as the same configuration or templates, with every comment kept, and a

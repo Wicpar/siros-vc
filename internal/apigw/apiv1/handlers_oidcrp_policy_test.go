@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/auth_providers/oidcrp"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/credential/primitives"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"

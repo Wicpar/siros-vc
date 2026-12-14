@@ -15,10 +15,10 @@ import (
 	"strings"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )

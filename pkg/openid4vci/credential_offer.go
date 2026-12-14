@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"time"
 
-	vccrypto "github.com/sirosfoundation/siros-vc/pkg/crypto"
+	vccrypto "github.com/sirosfoundation/siros-vc/internal/crypto"
 	"github.com/skip2/go-qrcode"
 )
 

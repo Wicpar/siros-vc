@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"

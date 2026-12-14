@@ -6,13 +6,13 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	cache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 )
 
 // Apiv1 interface

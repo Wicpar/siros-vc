@@ -9,19 +9,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/metric"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/db"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/httpserver"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/notify"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
-	"github.com/sirosfoundation/siros-vc/pkg/metric"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/pubsub"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 func init() {

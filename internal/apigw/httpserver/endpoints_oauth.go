@@ -12,14 +12,14 @@ import (
 	"strings"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
@@ -162,7 +162,7 @@ func (s *Service) endpointOAuthAuthorizationChallenge(ctx context.Context, c *gi
 		// exactly what server_error is for (RFC 6749 §5.2).
 		//
 		// Existing OAuth and OpenID4VCI errors are passed through
-		// untouched: pkg/httphelpers/server.go renders both, and wrapping
+		// untouched: internal/httphelpers/server.go renders both, and wrapping
 		// one here would replace a precise refusal with a generic one.
 		var oauthErr *oauth2.OAuthError
 		var vciErr *openid4vci.Error

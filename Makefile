@@ -95,13 +95,13 @@ BBSNATIVE_TAG           := bbsnative
 ZK_CRED_LONGFELLOW_REPO ?= https://github.com/sirosfoundation/zk-cred-longfellow.git
 # Pinned; bump deliberately. This is main plus the nym_auth commits of
 # that crate's `feat/nymauth-prove` branch, which is what carries
-# include/zk_cred_longfellow_nymauth.h (pkg/nymauth/verifier/zknative
+# include/zk_cred_longfellow_nymauth.h (internal/nymauth/verifier/zknative
 # needs it, and the staging below requires it). Move this back to a
 # main SHA once that branch lands upstream.
 #
 # This SHA and the vendored challenge vectors move TOGETHER. The
 # vectors are the shared conformance set, and the zknative tests
-# assert that this library refuses exactly what pkg/nymauth/verifier
+# assert that this library refuses exactly what internal/nymauth/verifier
 # refuses - so a library older than the vectors fails those tests, by
 # design. e09fdcd is the commit that refuses invalid UTF-8 and
 # non-canonical simple values, which is what the current vectors
@@ -450,7 +450,7 @@ zk-native-lib: ## Fetch/build zk-cred-longfellow's Go C-ABI library for native Z
 	@mkdir -p "$(ZK_CRED_LONGFELLOW_STAGE)/include" "$(ZK_CRED_LONGFELLOW_STAGE)/lib" "$(ZK_CRED_LONGFELLOW_STAGE)/test-vectors/nymauth"
 	@# Both headers, because this repo has two consumers of that crate's
 	@# plain C ABI: pkg/mdoc/zknative (the mdoc ZK/PPID verifier,
-	@# zk_cred_longfellow_go.h) and pkg/nymauth/verifier/zknative (the
+	@# zk_cred_longfellow_go.h) and internal/nymauth/verifier/zknative (the
 	@# nym_auth verifier, zk_cred_longfellow_nymauth.h). Name the missing
 	@# one rather than letting `cp` report a path: a REF without the
 	@# nym_auth header is the likely cause, and that is not something a
@@ -474,7 +474,7 @@ zk-native-lib: ## Fetch/build zk-cred-longfellow's Go C-ABI library for native Z
 	$(call strip_bitcode,"$(ZK_CRED_LONGFELLOW_STAGE)/lib/libzk_cred_longfellow.a")
 	@# The nym_auth vectors ship with the crate (the circuit artifact, a
 	@# real proof and the request values that produced it), and
-	@# pkg/nymauth/verifier's zknative test verifies that proof rather
+	@# internal/nymauth/verifier's zknative test verifies that proof rather
 	@# than only comparing derivations. Staged here, the way
 	@# bbs-native-lib stages emlun_reference.json, so the fixture
 	@# arrives with the library it belongs to instead of being vendored
@@ -560,7 +560,7 @@ bbs-native-lib: ## Fetch/build zk-cred-bbs's Go C-ABI library for blind BBS issu
 test-bbsnative: bbs-native-lib-staged ## Run pkg/bbs's cgo tests (requires: make bbs-native-lib)
 	$(info Testing pkg/bbs (cgo))
 	CGO_ENABLED=1 LD_LIBRARY_PATH=$(CURDIR)/$(ZK_CRED_BBS_STAGE)/lib \
-		go test -v -tags $(BBSNATIVE_TAG) ./pkg/bbs/...
+		go test -v -tags $(BBSNATIVE_TAG) ./internal/bbs/...
 
 # Same shape as zk-native-lib above, for zk-cred-vega instead - see that
 # target's own doc comment for the fetch/build/stage mechanics (identical
@@ -581,7 +581,7 @@ zk-native-lib-vega: ## Fetch/build zk-cred-vega's Go C-ABI library for native Ve
 	@mkdir -p "$(ZK_CRED_VEGA_STAGE)/include" "$(ZK_CRED_VEGA_STAGE)/lib" "$(ZK_CRED_VEGA_STAGE)/test-vectors/nymauth"
 	@# BOTH headers. The crate's own go-cabi target stages the mdoc
 	@# header and the nym_auth one into a single libzk_cred_vega, and
-	@# copying only the first left pkg/nymauth/verifier/zknative_vega
+	@# copying only the first left internal/nymauth/verifier/zknative_vega
 	@# with no header to compile against.
 	cp "$(ZK_CRED_VEGA_CHECKOUT)/target/go-cabi/zk_cred_vega_go.h" "$(ZK_CRED_VEGA_STAGE)/include/"
 	cp "$(ZK_CRED_VEGA_CHECKOUT)/target/go-cabi/zk_cred_vega_nymauth_go.h" "$(ZK_CRED_VEGA_STAGE)/include/"
@@ -634,12 +634,12 @@ test-zknative: bbs-native-lib-staged zk-native-lib-staged zk-native-lib-vega-sta
 	@# without its proof being looked at - the stub refuses everything,
 	@# so no default-build test can reach that code.
 	CGO_ENABLED=1 LD_LIBRARY_PATH=$(ZKNATIVE_LD_PATH) \
-		go test -tags $(ZKNATIVE_TAG),$(BBSNATIVE_TAG) -v ./pkg/mdoc/... ./pkg/nymauth/... ./internal/verifier/...
+		go test -tags $(ZKNATIVE_TAG),$(BBSNATIVE_TAG) -v ./pkg/mdoc/... ./internal/nymauth/... ./internal/verifier/...
 
 # DIDComm v2.1 Test targets
 test-didcomm: ## Test DIDComm v2.1 implementation
 	$(info Testing DIDComm v2.1 implementation)
-	go test -v ./pkg/didcomm/...
+	go test -v ./internal/didcomm/...
 
 test-didcomm-interop: ## Run DIDComm interoperability tests
 	$(info Running DIDComm interoperability tests)
@@ -647,7 +647,7 @@ test-didcomm-interop: ## Run DIDComm interoperability tests
 
 test-didcomm-all: ## Run all DIDComm tests including interop
 	$(info Running all DIDComm tests including interop)
-	go test -v ./pkg/didcomm/... ./test/didcomm_interop/...
+	go test -v ./internal/didcomm/... ./test/didcomm_interop/...
 
 # Wallet Test targets
 test-wallet: test-wallet-vci test-wallet-vp test-wallet-e2e ## Run all wallet mock tests
@@ -988,7 +988,7 @@ docker-build-wallet: _check-reserved-tag ## Build Docker image for wallet test t
 # ==============================================================================
 
 # Vega is a prerequisite here too, now that the verifier links it
-# directly: pkg/nymauth/verifier/zknative_vega carries its own cgo
+# directly: internal/nymauth/verifier/zknative_vega carries its own cgo
 # directives against $(ZK_CRED_VEGA_STAGE), so an unstaged Vega is a
 # linker error in the middle of a build rather than a missing feature.
 # The flags below name only Longfellow because that is the one with no

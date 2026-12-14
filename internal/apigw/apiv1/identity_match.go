@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"

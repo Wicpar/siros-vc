@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sirosfoundation/siros-vc/pkg/dbservice"
+	"github.com/sirosfoundation/siros-vc/internal/dbservice"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/sqlstore"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/jmoiron/sqlx"
 	"go.mongodb.org/mongo-driver/v2/mongo"

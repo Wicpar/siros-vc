@@ -140,7 +140,7 @@ package manager: each of `zk-cred-bbs`, `zk-cred-longfellow`, and
 `zk-cred-vega` is fetched from source (`ZK_CRED_*_REPO` / `ZK_CRED_*_REF`
 in the Makefile) and built into `third_party/`.
 
-- **bbsnative** (`pkg/bbs` + `pkg/bbs/bbsnative`) — Blind BBS issuance.
+- **bbsnative** (`pkg/bbs` + `internal/bbs/bbsnative`) — Blind BBS issuance.
   Staged by `make bbs-native-lib`, and is a prereq for every `make
   build-SERVICE` and every `make test-SERVICE` because `pkg/openid4vci`
   imports `pkg/bbs`. Runtime activation is configured in the

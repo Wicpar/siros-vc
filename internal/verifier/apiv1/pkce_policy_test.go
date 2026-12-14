@@ -3,8 +3,8 @@ package apiv1
 import (
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/db"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

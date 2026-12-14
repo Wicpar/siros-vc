@@ -3,8 +3,8 @@ package apiv1
 import (
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"

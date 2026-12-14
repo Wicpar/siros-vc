@@ -110,11 +110,11 @@ func TestBuildingAQueryDoesNotEditTheConfig(t *testing.T) {
 // built from the field but not that an operator can ever fill it. Removing or
 // misspelling the yaml tag on DCQLClaims would leave them all green while
 // recreating #920's silent discard exactly - the loader deliberately does not
-// UnmarshalStrict (pkg/configuration/shipped_configs_test.go:42), so a key the
+// UnmarshalStrict (internal/configuration/shipped_configs_test.go:42), so a key the
 // model does not declare is accepted and dropped without a word.
 //
 // So run the loader's own two steps - yaml.Unmarshal then defaults.Set, the
-// pair in pkg/configuration/config.go - over the real model, with the real
+// pair in internal/configuration/config.go - over the real model, with the real
 // yaml.v2 that ClaimQuery's custom unmarshaller is written against, and follow
 // the claims all the way to the query that goes on the wire.
 func TestConfiguredClaimsSurviveTheYAMLLoader(t *testing.T) {

@@ -423,12 +423,12 @@ gated by the `zk_verifier` config block.
   raised with multipaz upstream).
 - **nym_auth** - the pseudonym circuits, a *second* C ABI of the same
   zk-cred-longfellow build (`include/zk_cred_longfellow_nymauth.h`,
-  bound in `pkg/nymauth/verifier/zknative`). `make zk-native-lib` stages
+  bound in `internal/nymauth/verifier/zknative`). `make zk-native-lib` stages
   both headers and requires both: a stage carrying only the mdoc header
   is refused rather than silently building without pseudonym support.
   The request a proof is checked against - and the rule that none of it
   may come from the holder's response - lives in
-  `pkg/nymauth/verifier`, which builds without cgo; only the proof check
+  `internal/nymauth/verifier`, which builds without cgo; only the proof check
   itself is behind the tag.
 
   `ZK_CRED_LONGFELLOW_REF` is pinned to a commit of that crate's

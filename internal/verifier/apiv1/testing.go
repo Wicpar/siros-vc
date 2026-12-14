@@ -1,7 +1,7 @@
 package apiv1
 
 import (
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/pki"
 )

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm"
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm/crypto"
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm/message"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm/crypto"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm/message"
 	"github.com/sirosfoundation/siros-vc/test/didcomm_interop/harness"
 	"github.com/sirosfoundation/siros-vc/test/didcomm_interop/vectors"
 

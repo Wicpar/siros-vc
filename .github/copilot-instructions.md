@@ -82,7 +82,7 @@ asked or when the change is cross-cutting.
 
 ### Build-time variables
 
-- Populated via `-ldflags "-X github.com/sirosfoundation/siros-vc/pkg/status.<Name>=<value>"`.
+- Populated via `-ldflags "-X github.com/sirosfoundation/siros-vc/internal/status.<Name>=<value>"`.
   The canonical list is in `dockerfiles/worker`. Any new build variable
   belongs in `pkg/status` too.
 

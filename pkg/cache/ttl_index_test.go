@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"

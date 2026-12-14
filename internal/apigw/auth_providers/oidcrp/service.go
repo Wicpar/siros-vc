@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	pkgoauth2 "github.com/sirosfoundation/siros-vc/pkg/oauth2"

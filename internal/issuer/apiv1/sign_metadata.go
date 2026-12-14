@@ -10,7 +10,7 @@ import (
 	grpcstatus "google.golang.org/grpc/status"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"

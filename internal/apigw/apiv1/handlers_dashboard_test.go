@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
+	"github.com/sirosfoundation/siros-vc/internal/status"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/status"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

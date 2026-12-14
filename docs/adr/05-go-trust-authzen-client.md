@@ -6,7 +6,7 @@ Proposed
 
 ## Context
 
-The vc project currently has its own implementation of an AuthZEN client in `pkg/authzen/client.go` and key resolution in `pkg/keyresolver/`. The go-trust project at github.com/SUNET/go-trust now provides a general-purpose authzenclient package that supports:
+The vc project currently has its own implementation of an AuthZEN client in `pkg/authzen/client.go` and key resolution in `internal/keyresolver/`. The go-trust project at github.com/SUNET/go-trust now provides a general-purpose authzenclient package that supports:
 
 - Full DID discovery via `.well-known/authzen-configuration`
 - Trust evaluation requests (`/evaluation` endpoint)
@@ -38,7 +38,7 @@ Replace the local `pkg/authzen/client.go` implementation with the go-trust `auth
 ## Implementation Plan
 
 1. Add `github.com/SUNET/go-trust` as a dependency
-2. Create an adapter in `pkg/keyresolver/` that wraps go-trust's authzenclient
+2. Create an adapter in `internal/keyresolver/` that wraps go-trust's authzenclient
 3. Update vc20 crypto suites to use the new resolver for non-local keys
 4. Remove or deprecate `pkg/authzen/client.go`
 5. Ensure >70% test coverage per ADR-02

@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	apigwcache "github.com/sirosfoundation/siros-vc/internal/apigw/cache"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 )
 
 // Drives UserLookup and reads the written log back, because a leak shows

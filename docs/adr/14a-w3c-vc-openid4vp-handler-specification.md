@@ -345,7 +345,7 @@ Key resolution and trust evaluation are unified through the **go-trust** service
 ### GoTrust Key Resolver
 
 ```go
-// pkg/keyresolver/gotrust_resolver.go
+// internal/keyresolver/gotrust_resolver.go
 
 package keyresolver
 
@@ -405,7 +405,7 @@ func (r *GoTrustKeyResolver) isLocalDID(vm string) bool {
 For DID methods where the key material is embedded in the identifier:
 
 ```go
-// pkg/keyresolver/local_did_resolver.go
+// internal/keyresolver/local_did_resolver.go
 
 package keyresolver
 

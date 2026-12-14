@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
 	"github.com/stretchr/testify/require"
 )
 

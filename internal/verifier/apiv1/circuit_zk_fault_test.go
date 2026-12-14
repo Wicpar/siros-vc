@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 )
@@ -18,7 +18,7 @@ import (
 // A verifier fault must carry its status EXPLICITLY, because the layer
 // above infers one from the error's text when it does not.
 //
-// pkg/httphelpers/status.go reads words: "authentication" answers 401,
+// internal/httphelpers/status.go reads words: "authentication" answers 401,
 // "malformed" and "invalid" answer 400, "token" answers 401. Each of
 // those is a word a trust service, a key resolver or a database puts in
 // its own failures - so this verifier's outage reached the wallet as the

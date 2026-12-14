@@ -114,7 +114,7 @@ not depend on any native ZK library:
    It is no longer a best-effort construction. Both the transcript and the
    challenge digest it feeds are checked against the shared vectors - six
    `derive_redirect` cases in
-   `pkg/nymauth/verifier/testdata/challenge-vectors.json`, one of which is
+   `internal/nymauth/verifier/testdata/challenge-vectors.json`, one of which is
    the OpenID4VP 1.0 B.2.6.1 non-normative example, so agreeing with it is
    agreeing with the specification rather than with a sibling
    implementation. Eight more pin what the provers refuse. The digest step

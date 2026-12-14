@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 )
 

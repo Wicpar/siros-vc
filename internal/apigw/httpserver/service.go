@@ -15,17 +15,17 @@ import (
 	"github.com/sirosfoundation/siros-vc/internal/apigw/cache"
 	datasources "github.com/sirosfoundation/siros-vc/internal/apigw/data_sources"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/staticembed"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/internal/webvendor"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-contrib/sessions"
 
 	apigwdocs "github.com/sirosfoundation/siros-vc/docs/apigw"
-	"github.com/sirosfoundation/siros-vc/pkg/swaggerui"
+	"github.com/sirosfoundation/siros-vc/internal/swaggerui"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"

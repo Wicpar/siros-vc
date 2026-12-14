@@ -6,7 +6,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/issuance"
+	"github.com/sirosfoundation/siros-vc/internal/issuance"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 
 	"github.com/stretchr/testify/assert"

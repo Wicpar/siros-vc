@@ -405,21 +405,21 @@ func CheckBitstringStatus(statusListURL string, statusIndex int) (bool, error)
 
 **Completed Phase 3 (Key Resolution) - January 2026:**
 
-- **GoTrustResolver** (`pkg/keyresolver/gotrust_adapter.go`):
+- **GoTrustResolver** (`internal/keyresolver/gotrust_adapter.go`):
   - Integrates with go-trust via AuthZEN client
   - Handles did:web, did:ebsi, ETSI TL, OpenID Federation, X.509
   - `ResolveEd25519` and `ResolveECDSA` methods with trust evaluation
 
-- **LocalResolver** (`pkg/keyresolver/resolver.go`):
+- **LocalResolver** (`internal/keyresolver/resolver.go`):
   - Handles self-contained DIDs: did:key, did:jwk
   - `CanResolveLocally()` function for routing decisions
   - Ed25519 and ECDSA key extraction from multikey format
 
-- **SmartResolver** (`pkg/keyresolver/resolver.go`):
+- **SmartResolver** (`internal/keyresolver/resolver.go`):
   - Routes between local and remote resolution
   - Falls back to go-trust for non-local DIDs
 
-- **VC20ResolverAdapter** (`pkg/keyresolver/vc20_adapter.go`):
+- **VC20ResolverAdapter** (`internal/keyresolver/vc20_adapter.go`):
   - Bridges keyresolver interfaces to `openid4vp.VC20KeyResolver`
   - `ECDSAOnlyAdapter`, `Ed25519OnlyAdapter`, `CompositeVC20Resolver`
 
@@ -465,8 +465,8 @@ func CheckBitstringStatus(statusListURL string, statusIndex int) (bool, error)
 
 #### Unit Tests
 - `pkg/openid4vp/vc20_handler_test.go` - Handler verification tests
-- `pkg/keyresolver/gotrust_resolver_test.go` - go-trust integration tests
-- `pkg/keyresolver/local_did_test.go` - Self-contained DID tests
+- `internal/keyresolver/gotrust_resolver_test.go` - go-trust integration tests
+- `internal/keyresolver/local_did_test.go` - Self-contained DID tests
 - Integration with existing W3C conformance test vectors
 
 #### Integration Tests

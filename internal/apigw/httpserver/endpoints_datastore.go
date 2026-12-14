@@ -5,10 +5,10 @@ import (
 	"net/http"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 
 	"go.opentelemetry.io/otel/codes"
 

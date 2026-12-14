@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/apiv1"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"

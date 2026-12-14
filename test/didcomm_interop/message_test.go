@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm/message"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm/message"
 	"github.com/sirosfoundation/siros-vc/test/didcomm_interop/vectors"
 )
 

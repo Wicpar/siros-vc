@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
-	"github.com/sirosfoundation/siros-vc/pkg/resourcereach"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/resourcereach"
 
 	"go.opentelemetry.io/otel/codes"
 

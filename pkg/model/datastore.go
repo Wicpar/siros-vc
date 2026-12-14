@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/sirosfoundation/siros-vc/pkg/plainbson"
+	"github.com/sirosfoundation/siros-vc/internal/plainbson"
 )
 
 // CompleteDocument is a generic type for upload

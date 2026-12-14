@@ -13,12 +13,12 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/tokenstatuslist"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )

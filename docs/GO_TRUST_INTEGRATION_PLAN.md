@@ -2,7 +2,7 @@
 
 **Status: ✅ Implemented** (January 2026)
 
-This document outlines the implementation of go-trust's `authzenclient` package integration. The implementation is complete in `pkg/trust/` and `pkg/keyresolver/`.
+This document outlines the implementation of go-trust's `authzenclient` package integration. The implementation is complete in `pkg/trust/` and `internal/keyresolver/`.
 
 ## Implementation Summary
 
@@ -15,7 +15,7 @@ The integration has been completed with a unified trust package that provides:
    - `CompositeEvaluator` for combining multiple strategies
    - Policy-based routing via `action.name` (e.g., pid-provider, credential-issuer)
 
-2. **`pkg/keyresolver/` updates**:
+2. **`internal/keyresolver/` updates**:
    - `vc20_adapter.go` - Bridges trust package to VC20 key resolver interface
    - `resolver.go` - Local DID resolution (did:key, did:jwk)
    - `gotrust_testserver_test.go` - Integration tests
@@ -35,7 +35,7 @@ pkg/authzen/
 ├── client.go          # Basic AuthZEN client (~200 lines)
 └── README.md
 
-pkg/keyresolver/
+internal/keyresolver/
 ├── resolver.go        # Key resolution interfaces and local resolver
 └── authzen.go         # AuthZEN trust evaluator wrapper
 ```
@@ -75,7 +75,7 @@ go mod vendor
 
 ### Step 2: Create Adapter Interface
 
-Create `pkg/keyresolver/gotrust_adapter.go`:
+Create `internal/keyresolver/gotrust_adapter.go`:
 
 ```go
 //go:build vc20
@@ -164,7 +164,7 @@ func (g *GoTrustResolver) EvaluateTrust(ctx context.Context, subjectID string, j
 
 ### Step 3: Add ECDSA Support to Resolver Interface
 
-Update `pkg/keyresolver/resolver.go` to support ECDSA:
+Update `internal/keyresolver/resolver.go` to support ECDSA:
 
 ```go
 // Resolver provides methods to resolve public keys from verification methods
@@ -206,7 +206,7 @@ func (s *Suite) Verify(cred *credential.RDFCredential, publicKey ed25519.PublicK
 
 ### Step 5: Helper Functions for Key Extraction
 
-Create `pkg/keyresolver/did_helpers.go`:
+Create `internal/keyresolver/did_helpers.go`:
 
 ```go
 //go:build vc20
@@ -319,7 +319,7 @@ package authzen
 Create comprehensive tests per ADR-02 (>70% coverage):
 
 ```go
-// pkg/keyresolver/gotrust_adapter_test.go
+// internal/keyresolver/gotrust_adapter_test.go
 func TestGoTrustResolver_ResolveEd25519(t *testing.T) {
     // Mock server tests
 }

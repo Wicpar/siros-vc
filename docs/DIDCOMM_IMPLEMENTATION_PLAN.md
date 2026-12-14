@@ -8,7 +8,7 @@ Implementation of DIDComm Messaging v2.1 as a **package within the `vc` project*
 
 ### Architectural Decision: Integration into `vc`
 
-DIDComm v2.1 will be implemented as `vc/pkg/didcomm/` rather than a standalone module because:
+DIDComm v2.1 will be implemented as `vc/internal/didcomm/` rather than a standalone module because:
 
 1. **Protocol Synergy** - DIDComm can transport OID4VCI/OID4VP messages
 2. **Shared Infrastructure** - Reuses existing keyresolver, trust, jose, signing packages
@@ -121,7 +121,7 @@ The [sicpa-dlab/didcomm-rust](https://github.com/sicpa-dlab/didcomm-rust) librar
 
 ```
 vc/
-├── pkg/didcomm/                # Implementation
+├── internal/didcomm/                # Implementation
 └── test/
     └── didcomm_interop/        # Interoperability tests
         ├── harness/            # Rust bridge infrastructure
@@ -171,9 +171,9 @@ vc/
 ## Phase 1: Package Foundation (Week 1-2)
 
 ### 1.1 Package Setup
-- [ ] Create `pkg/didcomm/` directory structure:
+- [ ] Create `internal/didcomm/` directory structure:
   ```
-  pkg/didcomm/
+  internal/didcomm/
   ├── doc.go                    # Package documentation
   ├── message/                  # Message types
   │   ├── plaintext.go
@@ -194,7 +194,7 @@ vc/
 - [ ] Update vc Makefile with DIDComm targets:
   ```makefile
   test-didcomm:
-  	go test -tags=didcomm ./pkg/didcomm/...
+  	go test -tags=didcomm ./internal/didcomm/...
   
   test-didcomm-interop:
   	go test -tags=didcomm,didcomm_interop ./test/didcomm_interop/...
@@ -223,7 +223,7 @@ import (
 
 ## Phase 2: Message Layer (Week 2-4)
 
-### 2.1 Plaintext Messages (`pkg/didcomm/message`)
+### 2.1 Plaintext Messages (`internal/didcomm/message`)
 - [ ] Define `PlaintextMessage` struct per spec Section 3:
   ```go
   type PlaintextMessage struct {
@@ -246,7 +246,7 @@ import (
 
 **🔄 INTEROP CHECKPOINT 2.1**: Message Serialization Parity
 
-### 2.2 Signed Messages (`pkg/didcomm/crypto`)
+### 2.2 Signed Messages (`internal/didcomm/crypto`)
 - [ ] JWS wrapper for plaintext messages
 - [ ] Support required algorithms:
   - EdDSA (Ed25519) - **Required**
@@ -257,7 +257,7 @@ import (
 
 **🔄 INTEROP CHECKPOINT 2.2**: Signature Interoperability
 
-### 2.3 Encrypted Messages (`pkg/didcomm/crypto`)
+### 2.3 Encrypted Messages (`internal/didcomm/crypto`)
 - [ ] JWE wrapper implementation
 - [ ] **Anoncrypt** (ECDH-ES) - anonymous sender
 - [ ] **Authcrypt** (ECDH-1PU) - sender authenticated
@@ -334,7 +334,7 @@ type KeyAgreementStore interface {
 
 ## Phase 4: Transport Layer (Week 4.5-6.5)
 
-### 4.1 Transport Interface (`pkg/didcomm/transport`)
+### 4.1 Transport Interface (`internal/didcomm/transport`)
 ```go
 type Transport interface {
     Send(ctx context.Context, endpoint string, message []byte, contentType string) (*Response, error)
@@ -360,7 +360,7 @@ type Transport interface {
 
 ## Phase 5: Routing Protocol (Week 6.5-8.5)
 
-### 5.1 Forward Messages (`pkg/didcomm/routing`)
+### 5.1 Forward Messages (`internal/didcomm/routing`)
 - [ ] Implement `forward` message type
 - [ ] Message wrapping for routing keys
 - [ ] Unwrapping at mediator
@@ -378,17 +378,17 @@ type Transport interface {
 
 ## Phase 6: Core Protocols (Week 8.5-10)
 
-### 6.1 Trust Ping 2.0 (`pkg/didcomm/protocol/trustping`)
+### 6.1 Trust Ping 2.0 (`internal/didcomm/protocol/trustping`)
 - [ ] `ping` and `ping-response` messages
 
-### 6.2 Discover Features 2.0 (`pkg/didcomm/protocol/discover`)
+### 6.2 Discover Features 2.0 (`internal/didcomm/protocol/discover`)
 - [ ] `query` and `disclose` messages
 
-### 6.3 Out-of-Band 2.0 (`pkg/didcomm/protocol/oob`)
+### 6.3 Out-of-Band 2.0 (`internal/didcomm/protocol/oob`)
 - [ ] `invitation` message type
 - [ ] URL encoding (`_oob` query parameter)
 
-### 6.4 Problem Reports (`pkg/didcomm/protocol/problem`)
+### 6.4 Problem Reports (`internal/didcomm/protocol/problem`)
 - [ ] Problem report message structure
 
 **🔄 INTEROP CHECKPOINT 6**: Protocol Message Interoperability
@@ -397,7 +397,7 @@ type Transport interface {
 
 ## Phase 7: High-Level API (Week 10-11)
 
-### 7.1 Agent Interface (`pkg/didcomm/agent`)
+### 7.1 Agent Interface (`internal/didcomm/agent`)
 ```go
 type Agent struct {
     DID             string
@@ -463,9 +463,9 @@ type Protocol interface {
 
 | Component | vc Package | Status |
 |-----------|------------|--------|
-| AuthZEN DID Resolution | `pkg/keyresolver/gotrust_adapter.go` | ✅ Ready |
-| Smart Resolver | `pkg/keyresolver/resolver.go` | ✅ Ready |
-| did:key, did:jwk parsing | `pkg/keyresolver/resolver.go` | ✅ Ready |
+| AuthZEN DID Resolution | `internal/keyresolver/gotrust_adapter.go` | ✅ Ready |
+| Smart Resolver | `internal/keyresolver/resolver.go` | ✅ Ready |
+| did:key, did:jwk parsing | `internal/keyresolver/resolver.go` | ✅ Ready |
 | Trust evaluation | `pkg/trust/gotrust.go` | ✅ Ready |
 | Signer interface | `pkg/signing/signer.go` | ✅ Ready |
 | JWK utilities | `pkg/jose/jwk.go` | ✅ Ready |
@@ -475,13 +475,13 @@ type Protocol interface {
 
 | Component | Location | Reason |
 |-----------|----------|--------|
-| X25519 key agreement | `pkg/didcomm/crypto/` | vc focuses on signing |
-| ECDH-ES / ECDH-1PU | `pkg/didcomm/crypto/` | JWE encryption |
-| JWE encryption/decryption | `pkg/didcomm/crypto/` | DIDComm authcrypt/anoncrypt |
-| DIDCommMessaging service | `pkg/didcomm/` | DIDComm-specific endpoint format |
-| Forward message wrapping | `pkg/didcomm/routing/` | Routing protocol |
-| HTTP/WebSocket transport | `pkg/didcomm/transport/` | DIDComm-specific |
-| Protocol implementations | `pkg/didcomm/protocol/` | Trust Ping, OOB, etc. |
+| X25519 key agreement | `internal/didcomm/crypto/` | vc focuses on signing |
+| ECDH-ES / ECDH-1PU | `internal/didcomm/crypto/` | JWE encryption |
+| JWE encryption/decryption | `internal/didcomm/crypto/` | DIDComm authcrypt/anoncrypt |
+| DIDCommMessaging service | `internal/didcomm/` | DIDComm-specific endpoint format |
+| Forward message wrapping | `internal/didcomm/routing/` | Routing protocol |
+| HTTP/WebSocket transport | `internal/didcomm/transport/` | DIDComm-specific |
+| Protocol implementations | `internal/didcomm/protocol/` | Trust Ping, OOB, etc. |
 
 ---
 
@@ -538,8 +538,8 @@ package main
 
 import (
     "vc/pkg/didcomm"
-    "vc/pkg/didcomm/agent"
-    "vc/pkg/didcomm/protocol/oob"
+    "vc/internal/didcomm/agent"
+    "vc/internal/didcomm/protocol/oob"
     "vc/pkg/openid4vci"
 )
 

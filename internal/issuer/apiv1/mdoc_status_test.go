@@ -3,9 +3,9 @@ package apiv1
 import (
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 )

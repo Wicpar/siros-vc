@@ -22,12 +22,12 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/registry/cache"
 	"github.com/sirosfoundation/siros-vc/internal/registry/db"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/pki"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport"
 	"github.com/sirosfoundation/siros-vc/pkg/tokenstatuslist"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 // isDockerAvailable checks if Docker is accessible by running 'docker version'

@@ -6,7 +6,7 @@ import (
 	"net"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
-	"github.com/sirosfoundation/siros-vc/pkg/grpchelpers"
+	"github.com/sirosfoundation/siros-vc/internal/grpchelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 

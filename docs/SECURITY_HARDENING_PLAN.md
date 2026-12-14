@@ -52,7 +52,7 @@ Actions:
 
 ### 3. Kafka authentication/TLS
 
-`pkg/messagebroker/kafka/consumer.go:60` and `producer.go:59` hardcode
+`internal/messagebroker/kafka/consumer.go:60` and `producer.go:59` hardcode
 `saramaConfig.Net.SASL.Enable = false` (with TODOs).
 
 Actions:
@@ -83,7 +83,7 @@ These steps are independent and can be done in parallel.
    `os.MkdirAll(logPath, fs.ModeDir)`, which has zero permission bits.
    Use `0o700`.
 2. **Secrets file permissions** — `LoadSecrets` in
-   `pkg/configuration/config.go:77` should stat the secrets file and
+   `internal/configuration/config.go:77` should stat the secrets file and
    warn/fail if it is group- or world-readable (expected `0600`).
 3. **Request size limits** — add request body size limit middleware and
    `MaxHeaderBytes` to the shared HTTP server setup in `pkg/httphelpers`.
@@ -94,7 +94,7 @@ These steps are independent and can be done in parallel.
    `X-Content-Type-Options: nosniff`, `X-Frame-Options`, HSTS (when TLS is
    enabled), and a CSP for the admin UI.
 6. **Container user** — add a non-root `USER` directive to the dockerfiles.
-7. **gRPC TLS hardening** — `pkg/grpchelpers/{server,client}.go`: prefer
+7. **gRPC TLS hardening** — `internal/grpchelpers/{server,client}.go`: prefer
    TLS 1.3, restrict TLS 1.2 cipher suites to a secure set.
 
 ## Phase 3 — Medium: defense in depth
@@ -107,7 +107,7 @@ These steps are independent and can be done in parallel.
    `SameSite=Strict` (registry already uses Strict).
 3. **Pagination** — add limits/pagination to datastore `List()` in
    `internal/apigw/db/methods_datastore.go` (currently unbounded).
-4. **Fail-closed mTLS** — `pkg/grpchelpers/server.go`: error at startup if a
+4. **Fail-closed mTLS** — `internal/grpchelpers/server.go`: error at startup if a
    client CA is configured but the fingerprint/DN allowlist is empty.
 5. **JWKS URL scheme** — reject `http://` JWKS URLs at runtime (docs already
    say MUST be https).
@@ -314,7 +314,7 @@ No action now — track ARF releases and revisit.
 
 - JWT algorithm allowlist with unconditional `none` stripping
   (`pkg/trust/jwt_verifier.go`).
-- All randomness via `crypto/rand` (`pkg/crypto/nonce.go`).
+- All randomness via `crypto/rand` (`internal/crypto/nonce.go`).
 - MongoDB queries parameterized via `bson.M`; operator injection blocked by
   validator tags at the HTTP binding layer.
 - Cookies `HttpOnly`, `Secure` when TLS enabled; CSRF middleware on admin UI.

@@ -88,7 +88,7 @@ func TestZkpReqProofRefusalsAreClassified(t *testing.T) {
 // circuit: loading one costs a circuit artifact this test has no
 // business depending on, and what is under test here is the CLASSIFYING,
 // not libzk's verdict. The verdict itself is covered by the archive
-// proof tests in pkg/nymauth/verifier.
+// proof tests in internal/nymauth/verifier.
 func TestZkpReqProofDidNotVerifyIsClassified(t *testing.T) {
 	err := refuseZkpReq(CodeZkpReqProofDidNotVerify, `the proof did not verify for handle "nym"`, nil)
 	require.Error(t, err)

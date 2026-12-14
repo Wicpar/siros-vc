@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
 	"github.com/sirosfoundation/siros-vc/pkg/tokenstatuslist"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"

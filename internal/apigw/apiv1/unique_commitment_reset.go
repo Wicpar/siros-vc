@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/credential/primitives"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 )
