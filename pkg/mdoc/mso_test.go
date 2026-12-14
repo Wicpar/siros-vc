@@ -378,13 +378,25 @@ func TestValidateMSOValidity(t *testing.T) {
 		name       string
 		validFrom  time.Time
 		validUntil time.Time
+		signed     time.Time
 		wantError  bool
 	}{
 		{
 			name:       "valid",
 			validFrom:  now.Add(-time.Hour),
 			validUntil: now.Add(time.Hour),
+			signed:     now.Add(-time.Hour),
 			wantError:  false,
+		},
+		{
+			// German PID verifier guidelines V-18: `signed` is when the
+			// issuer signed the MSO, so it cannot post-date now - even
+			// when validFrom/validUntil straddle now.
+			name:       "signed in the future",
+			validFrom:  now.Add(-time.Hour),
+			validUntil: now.Add(time.Hour),
+			signed:     now.Add(time.Hour),
+			wantError:  true,
 		},
 		{
 			name:       "not yet valid",
@@ -406,6 +418,7 @@ func TestValidateMSOValidity(t *testing.T) {
 				ValidityInfo: ValidityInfo{
 					ValidFrom:  tt.validFrom,
 					ValidUntil: tt.validUntil,
+					Signed:     tt.signed,
 				},
 			}
 

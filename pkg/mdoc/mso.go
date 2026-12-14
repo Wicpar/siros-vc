@@ -432,8 +432,20 @@ func ValidateMSOValidity(mso *MobileSecurityObject) error {
 		return fmt.Errorf("MSO not yet valid, valid from: %s", mso.ValidityInfo.ValidFrom)
 	}
 
-	if now.After(mso.ValidityInfo.ValidUntil) {
+	// ISO/IEC 18013-5 and the German PID verifier guidelines V-18 bound
+	// the MSO as validFrom <= now < validUntil. `After` alone accepts the
+	// single instant now == validUntil, which is already outside the
+	// stated window.
+	if !now.Before(mso.ValidityInfo.ValidUntil) {
 		return fmt.Errorf("MSO expired, valid until: %s", mso.ValidityInfo.ValidUntil)
+	}
+
+	// `signed` is when the issuer signed the MSO, so it cannot be in the
+	// future (German PID verifier guidelines V-18). Every other issuance
+	// timestamp this repo checks is refused when it post-dates now; the
+	// MSO was the one that parsed the value and never compared it.
+	if mso.ValidityInfo.Signed.After(now) {
+		return fmt.Errorf("MSO signed in the future: %s", mso.ValidityInfo.Signed)
 	}
 
 	return nil
