@@ -360,7 +360,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: "**/*.sum"
 
-      - name: Verifier-side packages do not depend on pkg/bbs
+      - name: Verifier-side packages do not depend on internal/bbs
         run: |
           # go list at the head of a pipe reports through grep's exit
           # status, so a discovery failure used to leave grep with

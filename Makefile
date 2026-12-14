@@ -86,8 +86,8 @@ GOBUILD_PREREQ          :=
 endif
 
 # `zknative` cgo build tag: verifier only (zk-cred-longfellow + zk-cred-vega).
-# `bbsnative` cgo build tag: pkg/bbs's zk-cred-bbs backend, set by every
-# vc build and test. Without it pkg/bbs is a stub, so third parties that
+# `bbsnative` cgo build tag: internal/bbs's zk-cred-bbs backend, set by every
+# vc build and test. Without it internal/bbs is a stub, so third parties that
 # import vc packages need no Rust library.
 # netgo,osusergo ride along under CGO to bypass glibc NSS.
 ZKNATIVE_TAG            := zknative
@@ -207,8 +207,8 @@ help: ## Show this help message
 	$(info   make bbs-native-lib           - Fetch/build zk-cred-bbs's Go C-ABI lib          (needs Rust; required by issuer build))
 	$(info   make zk-native-lib            - Fetch/build zk-cred-longfellow's Go C-ABI lib   (needs cmake; required by verifier build))
 	$(info   make zk-native-lib-vega       - Fetch/build zk-cred-vega's Go C-ABI lib         (needs Rust; required by verifier build))
-	$(info   make test-bbsnative           - Run pkg/bbs's cgo tests                          (requires bbs-native-lib))
-	$(info   make test-zknative            - Run the zknative tests (pkg/mdoc, pkg/nymauth)   (requires zk-native-lib zk-native-lib-vega))
+	$(info   make test-bbsnative           - Run internal/bbs's cgo tests                          (requires bbs-native-lib))
+	$(info   make test-zknative            - Run the zknative tests (pkg/mdoc, internal/nymauth)   (requires zk-native-lib zk-native-lib-vega))
 	$(info )
 	$(info Local dev binaries (native ZK, produced outside the Docker image):)
 	$(info   make build-verifier-zknative  - Build the verifier binary with zknative to ./bin (dynamic-libc, needs LD_LIBRARY_PATH))
@@ -297,7 +297,7 @@ pki-clean: ## Clean PKI material
 test: $(addprefix test-,$(SERVICES)) test-pkg test-rest test-js ## Run every Go package (services, pkg/, and everything else) plus the JS unit tests
 
 # Generate test-SERVICE targets dynamically. bbs-native-lib-staged
-# is a prereq for every service because pkg/openid4vci links pkg/bbs
+# is a prereq for every service because pkg/openid4vci links internal/bbs
 # transitively, so every service's tests import cgo code — force
 # CGO_ENABLED=1 so `CGO_ENABLED=0 make test` from the environment does
 # not defeat the build.
@@ -508,7 +508,7 @@ zk-native-lib-ensure: _check-native-host ## Stage zk-cred-longfellow only when i
 		-a -f "$(ZK_CRED_LONGFELLOW_STAGE)/test-vectors/nymauth/mdoc-circuits.zst" || $(MAKE) --no-print-directory zk-native-lib
 
 bbs-native-lib-staged: ## Fail with a useful message if zk-cred-bbs is not staged
-	@# Header for cgo compile, archive for the static link (pkg/bbs uses plain -lzk_cred_bbs).
+	@# Header for cgo compile, archive for the static link (internal/bbs uses plain -lzk_cred_bbs).
 	@test -f "$(ZK_CRED_BBS_STAGE)/lib/libzk_cred_bbs.a" -a -f "$(ZK_CRED_BBS_STAGE)/include/zk_cred_bbs_go.h" || ( \
 		echo "zk-cred-bbs is not staged, but the issuer build requires it." >&2; \
 		echo "Both $(ZK_CRED_BBS_STAGE)/lib/libzk_cred_bbs.a and $(ZK_CRED_BBS_STAGE)/include/zk_cred_bbs_go.h are required." >&2; \
@@ -551,14 +551,14 @@ bbs-native-lib: ## Fetch/build zk-cred-bbs's Go C-ABI library for blind BBS issu
 	rm -f "$(ZK_CRED_BBS_STAGE)"/lib/libzk_cred_bbs.*
 	cp "$(ZK_CRED_BBS_CHECKOUT)/target/go-cabi/libzk_cred_bbs.a" "$(ZK_CRED_BBS_STAGE)/lib/"
 	$(call strip_bitcode,"$(ZK_CRED_BBS_STAGE)/lib/libzk_cred_bbs.a")
-	@# The crate's own reference vectors, so pkg/bbs's tests check against
+	@# The crate's own reference vectors, so internal/bbs's tests check against
 	@# the same ground truth the Rust and TypeScript sides do rather than a
 	@# second copy that can drift.
 	cp "$(ZK_CRED_BBS_CHECKOUT)/test-vectors/emlun_reference.json" "$(ZK_CRED_BBS_STAGE)/test-vectors/"
 	@echo "Staged zk-cred-bbs's Go C-ABI lib + header in $(ZK_CRED_BBS_STAGE)"
 
-test-bbsnative: bbs-native-lib-staged ## Run pkg/bbs's cgo tests (requires: make bbs-native-lib)
-	$(info Testing pkg/bbs (cgo))
+test-bbsnative: bbs-native-lib-staged ## Run internal/bbs's cgo tests (requires: make bbs-native-lib)
+	$(info Testing internal/bbs (cgo))
 	CGO_ENABLED=1 LD_LIBRARY_PATH=$(CURDIR)/$(ZK_CRED_BBS_STAGE)/lib \
 		go test -v -tags $(BBSNATIVE_TAG) ./internal/bbs/...
 
@@ -721,7 +721,7 @@ restart: stop start ## Restart services
 
 build: proto $(addprefix build-,$(SERVICES)) build-vc20-test-server ## Build all services
 
-# Every worker links pkg/bbs via pkg/openid4vci, so bbs staging is a
+# Every worker links internal/bbs via pkg/openid4vci, so bbs staging is a
 # universal prereq. The verifier's native ZK/PPID path lives entirely
 # behind the dedicated build-verifier-zknative target below - the
 # default build stays symmetric with the other workers.
@@ -740,7 +740,7 @@ endef
 $(foreach service,$(SERVICES),$(eval $(call BUILD_TEMPLATE,$(service))))
 
 # cmd/vc20-test-server transitively imports pkg/pki (miekg/pkcs11, cgo)
-# but does not import pkg/bbs, so it needs the host/target guard but
+# but does not import internal/bbs, so it needs the host/target guard but
 # not zk-cred-bbs staging.
 build-vc20-test-server: _check-native-host ## Build VC 2.0 test server
 	$(info Building vc20-test-server)
@@ -789,7 +789,7 @@ vendor-circuit-zk-vectors: ## Refresh the vendored circuit_zk conformance vector
 	@echo "Vendored $$(ls pkg/openid4vp/testdata/circuit_zk/*.json | wc -l) vectors; review the diff before committing"
 
 # Reads the issuer's own config, so it links the same way the issuer does -
-# pkg/model reaches pkg/bbs, which is cgo.
+# pkg/model reaches internal/bbs, which is cgo.
 build-opening-recover: bbs-native-lib-ensure ## Build the opening_recover developer tool
 	$(info Building opening_recover)
 	$(CGO_ENABLED_DYNAMIC) GOOS=$(BUILD_OS) GOARCH=$(BUILD_ARCH) go build \
@@ -1167,7 +1167,7 @@ swagger-verifier: ## Generate verifier Swagger docs
 	@go run ./developer_tools/scripts/swagger_union_types/
 
 swagger-apigw: ## Generate apigw Swagger docs
-	swag init -d internal/apigw/apiv1/,pkg/helpers,pkg/model,pkg/cache,pkg/vcclient,pkg/openid4vci,pkg/openid4vp,pkg/oauth2,internal/gen/issuer/apiv1_issuer -g client.go --output docs/apigw $(SWAGGER_OPTS)
+	swag init -d internal/apigw/apiv1/,internal/helpers,pkg/model,pkg/cache,internal/vcclient,pkg/openid4vci,pkg/openid4vp,pkg/oauth2,internal/gen/issuer/apiv1_issuer -g client.go --output docs/apigw $(SWAGGER_OPTS)
 
 swagger-issuer: ## Generate issuer Swagger docs
 	swag init -d internal/issuer/apiv1/ -g client.go --output docs/issuer $(SWAGGER_OPTS)
