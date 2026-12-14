@@ -546,7 +546,7 @@ func TestVerifyVC20ForOIDCFailsClosedWhenTheRequestIsGone(t *testing.T) {
 }
 
 // TestVerifyVC20ForOIDCRefusesAMixedResponse: this gate verifies W3C
-// documents and nothing else, while extractAndMapClaims merges EVERY token
+// documents and nothing else, while the claims extractor merged EVERY token
 // in the response. An SD-JWT or mdoc riding alongside a verified credential
 // therefore has its claims injected unverified - and the presence of the
 // verified one is what makes the response look checked.
@@ -566,60 +566,6 @@ func TestVerifyVC20ForOIDCRefusesAMixedResponse(t *testing.T) {
 	verifyErr := client.verifyVC20ForOIDC(t.Context(), session, string(mixed))
 	require.Error(t, verifyErr, "the unverified half must not ride in on the verified one")
 	require.Contains(t, verifyErr.Error(), "does not verify")
-}
-
-// TestHandleDirectPostRefusesAnUnverifiedW3CToken: HandleDirectPost stores
-// the extracted claims and issues an authorization code without checking a
-// signature anywhere, for any format. Making W3C documents readable by
-// extractAndMapClaims added a new way through that: an unsigned
-// credential's credentialSubject would be mapped straight into the session.
-//
-// The refusal is W3C-only on purpose. This handler is registered on no
-// route - the two endpoints that verify are VerificationDirectPost and
-// ProcessDirectPost - and its non-W3C behaviour is the pre-existing, wider
-// gap, which this branch neither widens nor is the place to close.
-func TestHandleDirectPostRefusesAnUnverifiedW3CToken(t *testing.T) {
-	ctx := t.Context()
-	client, _ := CreateTestClientWithMock(t, nil)
-	client.trustEvaluator = trust.NewAllowAllEvaluator()
-
-	const sessionID = "session-handle-direct-post-w3c"
-	session := w3cOIDCSession(nil)
-	session.SessionID = sessionID
-	session.Status = cache.SessionStatusPending
-	session.CreatedAt = time.Now()
-	session.ExpiresAt = time.Now().Add(10 * time.Minute).Unix()
-	session.RedirectURI = "https://client.example.com/callback"
-	session.State = sessionID
-	require.NoError(t, client.cacheService.AuthContext.Create(ctx, session))
-
-	err := client.HandleDirectPost(ctx, sessionID, unsignedW3CPresentation, nil)
-	require.Error(t, err, "an unsigned W3C presentation must not be accepted here either")
-	require.ErrorIs(t, err, ErrInvalidVP)
-
-	stored, err := client.cacheService.AuthContext.GetByID(ctx, sessionID)
-	require.NoError(t, err)
-	require.Empty(t, stored.VerifiedClaims, "nothing from an unverified document may reach the session")
-	require.Empty(t, stored.Code, "and no authorization code may be issued for it")
-
-	// Base64 does not get round it: the same detection the verified paths
-	// use is what decides here.
-	require.ErrorIs(t,
-		client.HandleDirectPost(ctx, sessionID, base64.RawURLEncoding.EncodeToString([]byte(unsignedW3CPresentation)), nil),
-		ErrInvalidVP)
-
-	// And a non-W3C response is untouched by this refusal, or the handler
-	// would be broken rather than guarded.
-	const otherSession = "session-handle-direct-post-sdjwt"
-	sdjwt := sdJWTSession()
-	sdjwt.SessionID = otherSession
-	sdjwt.Status = cache.SessionStatusPending
-	sdjwt.CreatedAt = time.Now()
-	sdjwt.ExpiresAt = time.Now().Add(10 * time.Minute).Unix()
-	sdjwt.RedirectURI = "https://client.example.com/callback"
-	sdjwt.State = otherSession
-	require.NoError(t, client.cacheService.AuthContext.Create(ctx, sdjwt))
-	require.NoError(t, client.HandleDirectPost(ctx, otherSession, "eyJhbGciOiJFUzI1NiJ9.x.y~", nil))
 }
 
 // TestVerifyVC20ForOIDCRefusesExtraCredentialsForOneQuery:

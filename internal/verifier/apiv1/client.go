@@ -110,7 +110,6 @@ type Client struct {
 	// curated templates loaded, used by the OIDC scope path, and invisible
 	// to the UI that advertises preconfigured requests (#64).
 	presentationTemplates []*configuration.PresentationRequestTemplate
-	claimsExtractor       *openid4vp.ClaimsExtractor
 
 	statusAggregator *status.Aggregator
 
@@ -221,7 +220,6 @@ func New(ctx context.Context, db *db.Service, notify *notify.Service, cacheServi
 	}
 
 	// Initialize claims extractor
-	c.claimsExtractor = openid4vp.NewClaimsExtractor()
 
 	// Use full Attributes (including nested object/array claims) so the UI
 	// can render them as a tree and let users select individual sub-fields.
@@ -882,51 +880,6 @@ func (c *Client) buildDCQLQueryFromConfig(scopes []string) (*openid4vp.DCQL, err
 	return dcql, nil
 }
 
-// extractAndMapClaims extracts claims from a VP token and maps them to OIDC claims
-// using the template that matches the requested scopes
-func (c *Client) extractAndMapClaims(ctx context.Context, vpToken string, scopeStr string) (map[string]any, error) {
-	// If no claims extractor, return empty claims
-	if c.claimsExtractor == nil {
-		c.log.Debug("No claims extractor configured, returning empty claims")
-		return make(map[string]any), nil
-	}
-
-	// If no presentation builder, use basic extraction without mapping
-	if c.presentationBuilder == nil {
-		c.log.Debug("No presentation builder configured, using basic extraction without mapping")
-		return c.claimsExtractor.ExtractClaimsFromVPToken(ctx, vpToken)
-	}
-
-	// Parse scopes
-	scopes := parseScopes(scopeStr)
-
-	// Find the template that was used for this request
-	template := c.presentationBuilder.FindTemplateByScopes(scopes)
-	if template == nil {
-		c.log.Debug("No template found for scopes, using basic claim extraction", "scopes", scopes)
-		return c.claimsExtractor.ExtractClaimsFromVPToken(ctx, vpToken)
-	}
-
-	c.log.Debug("Using template for claim extraction", "template_id", template.GetID(), "scopes", scopes)
-
-	// Get claim mappings from template
-	claimMappings, err := openid4vp.GetClaimMappings(template)
-	if err != nil {
-		return nil, fmt.Errorf("template %q: %w", template.GetID(), err)
-	}
-	if claimMappings.IsZero() {
-		c.log.Debug("Template has no claim mappings, using basic extraction")
-		return c.claimsExtractor.ExtractClaimsFromVPToken(ctx, vpToken)
-	}
-
-	oidcClaims, err := c.claimsExtractor.ExtractAndMapClaims(ctx, vpToken, claimMappings)
-	if err != nil {
-		return nil, fmt.Errorf("failed to extract and map claims: %w", err)
-	}
-
-	return oidcClaims, nil
-}
-
 // parseScopes splits a scope string into individual scopes
 func parseScopes(scopeStr string) []string {
 	if scopeStr == "" {
@@ -975,10 +928,12 @@ type nymAuthVerifierKey struct {
 // mapVerifiedOIDCClaims turns the credentials verifyPresentedScopes VERIFIED
 // into OIDC claims.
 //
-// It replaces extractAndMapClaims on the OIDC direct-post path. The two differ
-// in the only way that matters: that one re-parsed the raw vp_token and so
-// mapped whatever the wallet sent, verified or not (GHSA-jq89-345v-rgrm),
-// while this one can only ever see credentials that passed verification.
+// It replaced extractAndMapClaims on the OIDC direct-post path, which has
+// since been deleted along with HandleDirectPost, its last caller. The two
+// differed in the only way that matters: that one re-parsed the raw vp_token
+// and so mapped whatever the wallet sent, verified or not
+// (GHSA-jq89-345v-rgrm), while this one can only ever see credentials that
+// passed verification.
 //
 // The shape comes from the format the pipeline actually verified under, not
 // from inspecting the claims: an mdoc's claims are namespace-qualified and an
