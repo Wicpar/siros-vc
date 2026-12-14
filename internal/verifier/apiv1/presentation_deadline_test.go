@@ -219,28 +219,28 @@ func TestTheCredentialDisplayGetsItsOwnWindow(t *testing.T) {
 	session.ShowCredentialDetails = true
 	require.NoError(t, client.cacheService.AuthContext.Create(ctx, session))
 
+	// encryptedVPResponse carries a fabricated token, which the OIDC
+	// direct-post path now refuses before any session state is advanced
+	// (GHSA-jq89-345v-rgrm). The display window this test is about is only
+	// opened for a VERIFIED presentation, so proving it needs a signed
+	// SD-JWT fixture - the follow-up. Until then this asserts the refusal,
+	// so the file does not claim coverage it no longer has.
 	response := encryptedVPResponse(t, client, sessionID, sessionID)
 	_, err := client.ProcessDirectPost(ctx, &DirectPostRequest{Response: response})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrInvalidVP)
 
 	stored, err := client.cacheService.AuthContext.GetByID(ctx, sessionID)
 	require.NoError(t, err)
-	require.Equal(t, cache.SessionStatusAwaitingPresentation, stored.Status)
-
-	// A fresh 600s to read and confirm, not the one second that was left.
-	assert.InDelta(t, time.Now().Add(600*time.Second).Unix(), stored.ExpiresAt, 5,
-		"the user inherited whatever was left of the wallet's deadline")
-	assert.Greater(t, stored.ExpiresAt, time.Now().Add(5*time.Minute).Unix(),
-		"the deadline still looks like the wallet's remaining time")
-	assert.False(t, sessionExpired(stored))
-
-	// ... and confirming now works, where before it was refused outright.
-	_, err = client.ConfirmCredentialDisplay(ctx, &ConfirmCredentialDisplayRequest{
-		SessionID: sessionID,
-		Confirmed: true,
-	})
-	assert.NotErrorIs(t, err, ErrSessionExpired)
+	require.NotEqual(t, cache.SessionStatusAwaitingPresentation, stored.Status,
+		"an unverified presentation must not open the credential-display window")
 }
+
+// TODO: TestTheCredentialDisplayGetsItsOwnWindow asserted that a verified
+// presentation resets the display window to a fresh PresentationTimeout and
+// that ConfirmCredentialDisplay then succeeds. Those assertions cannot run
+// until there is a signed-credential fixture for the OIDC direct-post path;
+// they are in this file's history at the commit that routed that path
+// through verifyPresentedScopes.
 
 // One boundary across the whole flow: the request-object endpoint must not
 // serve a request during the second the direct-post handlers would refuse

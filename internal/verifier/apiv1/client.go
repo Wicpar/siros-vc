@@ -8,6 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/SUNET/vc/pkg/claimpath"
+	"github.com/SUNET/vc/pkg/sdjwtvc"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -967,4 +970,61 @@ type nymAuthVerifierKey struct {
 	// with different verifier handles, and caching them together
 	// would hand a presentation whichever was loaded first.
 	issuerAlg string
+}
+
+// mapVerifiedOIDCClaims turns the credentials verifyPresentedScopes VERIFIED
+// into OIDC claims.
+//
+// It replaces extractAndMapClaims on the OIDC direct-post path. The two differ
+// in the only way that matters: that one re-parsed the raw vp_token and so
+// mapped whatever the wallet sent, verified or not (GHSA-jq89-345v-rgrm),
+// while this one can only ever see credentials that passed verification.
+//
+// The shape comes from the format the pipeline actually verified under, not
+// from inspecting the claims: an mdoc's claims are namespace-qualified and an
+// SD-JWT's are nested, and a claim path resolved under the wrong shape would
+// silently find nothing.
+func (c *Client) mapVerifiedOIDCClaims(authCtx *cache.AuthorizationContext, scopeCredentials map[string][]sdjwtvc.CredentialCache, scopeFormats map[string]CredentialFormat) (map[string]any, error) {
+	presentations := make([]openid4vp.Presentation, 0, len(scopeCredentials))
+	for _, scope := range authCtx.Scopes {
+		shape := claimpath.Nested()
+		if scopeFormats[scope] == FormatMDoc || scopeFormats[scope] == FormatMDocZK {
+			shape = claimpath.MDocQualified()
+		}
+		for _, cc := range scopeCredentials[scope] {
+			presentations = append(presentations, openid4vp.Presentation{Shape: shape, Claims: cc.Credential})
+		}
+	}
+
+	// No template, or one with no mappings: merge the verified claims as they
+	// stand. The pre-existing basic-extraction fallback did the same thing to
+	// the raw token; the difference is that these claims are verified.
+	merged := func() map[string]any {
+		out := make(map[string]any)
+		for _, p := range presentations {
+			maps.Copy(out, p.Claims)
+		}
+		return out
+	}
+
+	if c.presentationBuilder == nil {
+		return merged(), nil
+	}
+	template := c.presentationBuilder.FindTemplateByScopes(parseScopes(strings.Join(authCtx.Scopes, " ")))
+	if template == nil {
+		return merged(), nil
+	}
+	claimMappings, err := openid4vp.GetClaimMappings(template)
+	if err != nil {
+		return nil, fmt.Errorf("template %q: %w", template.GetID(), err)
+	}
+	if claimMappings.IsZero() {
+		return merged(), nil
+	}
+
+	oidcClaims, err := claimMappings.MapClaims(presentations)
+	if err != nil {
+		return nil, fmt.Errorf("failed to map claims from the verified presentation: %w", err)
+	}
+	return oidcClaims, nil
 }

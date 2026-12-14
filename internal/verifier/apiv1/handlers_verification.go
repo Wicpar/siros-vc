@@ -376,7 +376,7 @@ func (c *Client) VerificationDirectPost(ctx context.Context, req *VerificationDi
 	redirectURI := u.String()
 
 	// One pipeline, shared with ProcessDirectPost. See verifyPresentedScopes.
-	scopeCredentials, presentedJTIs, err := c.verifyPresentedScopes(ctx, authCtx, vpResponse, req.DCAPI)
+	scopeCredentials, _, presentedJTIs, err := c.verifyPresentedScopes(ctx, authCtx, vpResponse, req.DCAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -1012,7 +1012,7 @@ func claimKeys(m map[string]any) []string {
 // It performs no I/O of its own beyond the verification it delegates, and
 // writes nothing back to authCtx: the caller owns persistence, the response
 // code and the jti claim, because those differ between the two flows.
-func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.AuthorizationContext, vpResponse openid4vp.VPResponse, dcapi bool) (map[string][]sdjwtvc.CredentialCache, []string, error) {
+func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.AuthorizationContext, vpResponse openid4vp.VPResponse, dcapi bool) (map[string][]sdjwtvc.CredentialCache, map[string]CredentialFormat, []string, error) {
 	// Process all VP tokens for the requested scopes
 	// Only the scopes a credential query actually stands for. authCtx.Scopes is
 	// the raw OIDC scope list, which carries "openid" (always, per OIDC Core)
@@ -1039,7 +1039,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 	// A query that asked for nothing cannot be satisfied by anything.
 	if authCtx.DCQLQuery != nil && len(authCtx.DCQLQuery.Credentials) == 0 {
 		c.log.Error(nil, "DCQL query requests no credentials", "scopes", authCtx.Scopes)
-		return nil, nil, fmt.Errorf("DCQL query requests no credentials")
+		return nil, nil, nil, fmt.Errorf("DCQL query requests no credentials")
 	}
 	// Unconditional: with no credential scope the loop below runs zero times
 	// and caches a successful presentation having validated no VP token. The
@@ -1048,7 +1048,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 	credentialScopes := c.credentialScopes(authCtx, scopeQueryIDs)
 	if len(credentialScopes) == 0 {
 		c.log.Error(nil, "no requested scope corresponds to a requested credential", "scopes", authCtx.Scopes)
-		return nil, nil, fmt.Errorf("no requested scope corresponds to a requested credential")
+		return nil, nil, nil, fmt.Errorf("no requested scope corresponds to a requested credential")
 	}
 	// Two scopes must not resolve to one vp_token key. resolveScopeQueries
 	// refuses to build such a mapping, but a session cached before it existed
@@ -1061,7 +1061,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		key := queryIDForScopeIn(scopeQueryIDs, scope)
 		if owner, taken := claimedBy[key]; taken {
 			c.log.Error(nil, "two scopes resolve to the same DCQL query id", "query_id", key, "scopes", []string{owner, scope})
-			return nil, nil, fmt.Errorf("scopes %q and %q both resolve to DCQL query id %q; the response cannot be attributed", owner, scope, key)
+			return nil, nil, nil, fmt.Errorf("scopes %q and %q both resolve to DCQL query id %q; the response cannot be attributed", owner, scope, key)
 		}
 		claimedBy[key] = scope
 	}
@@ -1069,6 +1069,11 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 	defaultAllowed := c.defaultTokenAllowed(authCtx, scopeQueryIDs, credentialScopes)
 
 	scopeCredentials := make(map[string][]sdjwtvc.CredentialCache, len(credentialScopes))
+	// The format this pipeline actually VERIFIED each scope under. A
+	// caller mapping claims out of the result has to know the shape it
+	// verified (an mdoc's claims are namespace-qualified, an SD-JWT's are
+	// nested), and re-deriving that from the claims map would be a guess.
+	scopeFormats := make(map[string]CredentialFormat, len(credentialScopes))
 	var answeredTransactionQueries, presentedJTIs []string
 
 	for _, scope := range credentialScopes {
@@ -1099,19 +1104,20 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		if query, known := c.requestedQueryExact(authCtx, scopeQueryIDs, scope); known && openid4vp.IsZkpReqFormat(query.Format) {
 			responseURI, err := c.zkResponseURI(authCtx, scope)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			credentials, err := c.verifyCircuitZkScope(ctx, authCtx, vpResponse, scope, query, dcapi, responseURI)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
+			scopeFormats[scope] = FormatMDocZK
 			scopeCredentials[scope] = append(scopeCredentials[scope], credentials...)
 			continue
 		}
 
 		vpTokens, err := c.vpTokensForScope(authCtx, scopeQueryIDs, defaultAllowed, vpResponse, scope)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if len(vpTokens) > 1 {
 			c.log.Info("multiple VP tokens received for scope, using first", "scope", scope, "count", len(vpTokens))
@@ -1125,6 +1131,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		// Detect credential format and process accordingly
 		format := detectCredentialFormat(vpToken)
 		c.log.Debug("Detected credential format", "scope", scope, "format", format)
+		scopeFormats[scope] = format
 
 		// The wallet does not get to choose which format answers a scope.
 		// Detection reads the token; the request said what was asked for.
@@ -1157,7 +1164,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			if !formatMatchesRequest(format, requested.Format) {
 				c.log.Error(nil, "returned credential format does not answer the request",
 					"scope", scope, "detected", format, "requested", requested.Format)
-				return nil, nil, fmt.Errorf("scope %s was requested as %q but the response is %q", scope, requested.Format, format)
+				return nil, nil, nil, fmt.Errorf("scope %s was requested as %q but the response is %q", scope, requested.Format, format)
 			}
 		} else {
 			c.log.Warn("cannot check the returned format against the request: this session's DCQL query is not available on this replica",
@@ -1172,7 +1179,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		if format == FormatSDJWT {
 			if err := responseParams.Validate(); err != nil {
 				c.log.Error(err, "response parameters validation failed", "scope", scope)
-				return nil, nil, fmt.Errorf("invalid response for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("invalid response for scope %s: %w", scope, err)
 			}
 		}
 
@@ -1186,12 +1193,12 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			bound, err := openid4vp.TransactionDataForCredential(authCtx.TransactionData, scopeQueryID)
 			if err != nil {
 				c.log.Error(err, "session transaction_data is unreadable", "scope", scope)
-				return nil, nil, invalidTransactionData("session transaction_data is unreadable")
+				return nil, nil, nil, invalidTransactionData("session transaction_data is unreadable")
 			}
 			if len(bound) > 0 {
 				if format != FormatSDJWT {
 					c.log.Error(nil, "transaction_data answered by a format that cannot carry it", "scope", scope, "format", format)
-					return nil, nil, invalidTransactionData("transaction_data requires an SD-JWT VC presentation for %q", scopeQueryID)
+					return nil, nil, nil, invalidTransactionData("transaction_data requires an SD-JWT VC presentation for %q", scopeQueryID)
 				}
 				answeredTransactionQueries = append(answeredTransactionQueries, scopeQueryID)
 			}
@@ -1217,9 +1224,9 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				if txErr, ok := errors.AsType[*openid4vp.ErrorResponse](err); ok && txErr.ErrorCode == openid4vp.ErrorInvalidTransactionData {
 					refusal := invalidTransactionData("%s", txErr.ErrorDescription)
 					refusal.Cause = err
-					return nil, nil, refusal
+					return nil, nil, nil, refusal
 				}
-				return nil, nil, fmt.Errorf("VP Token validation failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("VP Token validation failed for scope %s: %w", scope, err)
 			}
 
 			c.log.Debug("VP Token format validated successfully", "scope", scope)
@@ -1227,7 +1234,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// Evaluate trust (includes signature verification) via JWTTrustVerifier
 			if err := c.jwtTrustVerifier.EvaluateIssuerTrust(ctx, responseParams.VPToken, scope); err != nil {
 				c.log.Error(err, "issuer trust evaluation failed", "scope", scope)
-				return nil, nil, fmt.Errorf("issuer trust evaluation failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("issuer trust evaluation failed for scope %s: %w", scope, err)
 			}
 
 			// Parse SD-JWT credential
@@ -1235,7 +1242,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			parsed, err := sdjwtvc.Token(responseParams.VPToken).Parse()
 			if err != nil {
 				c.log.Error(err, "failed to parse sd-jwt credential", "scope", scope)
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 
 			// A credential that answers a transaction_data-bound query must be
@@ -1245,7 +1252,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			if slices.Contains(answeredTransactionQueries, scopeQueryID) {
 				if err := c.checkBoundCredentialType(authCtx, scopeQueryIDs, scope, parsed.Claims); err != nil {
 					c.log.Error(err, "credential does not match the transaction_data-bound query", "scope", scope)
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 			}
 
@@ -1276,7 +1283,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// mDOC: Use MDocHandler which delegates to TrustEvaluator
 			if c.trustEvaluator == nil {
 				c.log.Error(nil, "TrustEvaluator required for mDOC verification", "scope", scope)
-				return nil, nil, fmt.Errorf("TrustEvaluator not configured for mDOC verification")
+				return nil, nil, nil, fmt.Errorf("TrustEvaluator not configured for mDOC verification")
 			}
 
 			mdocHandler, err := mdoc.NewMDocHandler(
@@ -1284,13 +1291,13 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			)
 			if err != nil {
 				c.log.Error(err, "failed to create mDOC handler", "scope", scope)
-				return nil, nil, fmt.Errorf("failed to create mDOC handler for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("failed to create mDOC handler for scope %s: %w", scope, err)
 			}
 
 			mdocResult, err := mdocHandler.VerifyAndExtract(ctx, vpToken)
 			if err != nil {
 				c.log.Error(err, "mDOC verification failed", "scope", scope)
-				return nil, nil, fmt.Errorf("mDOC verification failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("mDOC verification failed for scope %s: %w", scope, err)
 			}
 
 			c.log.Debug("mDOC verified successfully", "scope", scope, "doc_count", len(mdocResult.Documents))
@@ -1313,12 +1320,12 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				statusClaim, err := mdocStatusClaim(docClaims.Status)
 				if err != nil {
 					c.log.Error(err, "invalid mDOC status reference", "scope", scope)
-					return nil, nil, fmt.Errorf("invalid mDOC status reference for scope %s: %w", scope, err)
+					return nil, nil, nil, fmt.Errorf("invalid mDOC status reference for scope %s: %w", scope, err)
 				}
 				if statusClaim != nil {
 					// A data element called "status" would hide the signed MSO status from the revocation check.
 					if _, clash := verifiedClaims["status"]; clash {
-						return nil, nil, fmt.Errorf("mDOC for scope %s carries a %q data element next to an MSO status", scope, "status")
+						return nil, nil, nil, fmt.Errorf("mDOC for scope %s carries a %q data element next to an MSO status", scope, "status")
 					}
 					verifiedClaims["status"] = statusClaim
 				}
@@ -1340,7 +1347,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// docs/ZK_PPID_VERIFICATION_PLAN.md.
 			if c.trustEvaluator == nil {
 				c.log.Error(nil, "TrustEvaluator required for ZK mDOC verification", "scope", scope)
-				return nil, nil, fmt.Errorf("TrustEvaluator not configured for ZK mDOC verification")
+				return nil, nil, nil, fmt.Errorf("TrustEvaluator not configured for ZK mDOC verification")
 			}
 
 			zkHandler, err := mdoc.NewZkHandler(mdoc.ZkVerifierConfig{
@@ -1349,7 +1356,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			})
 			if err != nil {
 				c.log.Error(err, "failed to create ZK mDOC handler", "scope", scope)
-				return nil, nil, fmt.Errorf("failed to create ZK mDOC handler for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("failed to create ZK mDOC handler for scope %s: %w", scope, err)
 			}
 
 			// Find this scope's CredentialQuery (by the "scope == query ID"
@@ -1418,7 +1425,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// whether the underlying disclosed claims are correct.
 			responseURI, err := c.zkResponseURI(authCtx, scope)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			// BuildOID4VPSessionTranscript's own doc comment: the JWK
 			// thumbprint is nil "unless the request advertised an
@@ -1445,7 +1452,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// rather than a wrong one.
 			readerPubKeyThumbprint, err := c.readerKeyThumbprint(ctx, authCtx, scope)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			// The handover follows how the response arrived, because the two
 			// hash different things and a wallet only ever produced one of
@@ -1462,13 +1469,13 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				origin, err = c.dcAPIOriginFor(authCtx)
 				if err != nil {
 					c.log.Error(err, "cannot determine the DC API origin for the session transcript", "scope", scope)
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 			}
 			sessionTranscript, err := zkSessionTranscript(dcapi, origin, authCtx.ClientID, authCtx.Nonce, responseURI, readerPubKeyThumbprint)
 			if err != nil {
 				c.log.Error(err, "failed to build ZK session transcript", "scope", scope, "dc_api", dcapi)
-				return nil, nil, fmt.Errorf("failed to build ZK session transcript for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("failed to build ZK session transcript for scope %s: %w", scope, err)
 			}
 			zkResult, err := zkHandler.VerifyAndExtract(ctx, vpToken, mdoc.ZkPresentationContext{
 				SessionID:          authCtx.SessionID,
@@ -1480,7 +1487,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			})
 			if err != nil {
 				c.log.Error(err, "ZK mDOC verification failed", "scope", scope)
-				return nil, nil, fmt.Errorf("ZK mDOC verification failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("ZK mDOC verification failed for scope %s: %w", scope, err)
 			}
 
 			c.log.Debug("ZK mDOC verified successfully", "scope", scope, "doc_count", len(zkResult.Documents))
@@ -1511,7 +1518,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			resolver, ok := c.trustEvaluator.(trust.KeyResolver)
 			if !ok {
 				c.log.Error(nil, "trust evaluator cannot resolve verification methods", "scope", scope)
-				return nil, nil, fmt.Errorf("W3C VC verification for scope %s needs a key-resolving trust evaluator", scope)
+				return nil, nil, nil, fmt.Errorf("W3C VC verification for scope %s needs a key-resolving trust evaluator", scope)
 			}
 
 			// The holder's key is a different question from the issuer's, and
@@ -1540,13 +1547,13 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			vc20Handler, err := openid4vp.NewVC20Handler(vc20Opts...)
 			if err != nil {
 				c.log.Error(err, "failed to create W3C VC handler", "scope", scope)
-				return nil, nil, fmt.Errorf("failed to create W3C VC handler for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("failed to create W3C VC handler for scope %s: %w", scope, err)
 			}
 
 			vc20Result, err := vc20Handler.VerifyAndExtract(ctx, vpToken)
 			if err != nil {
 				c.log.Error(err, "W3C VC verification failed", "scope", scope)
-				return nil, nil, fmt.Errorf("W3C VC verification failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("W3C VC verification failed for scope %s: %w", scope, err)
 			}
 
 			// Resolving the issuer's key says who signed it, not whether we
@@ -1560,7 +1567,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// is not the key that signed.
 			if vc20Result.IssuerKey == nil {
 				c.log.Error(nil, "W3C verification returned no issuer key to evaluate", "scope", scope)
-				return nil, nil, fmt.Errorf("W3C verification for scope %s produced no issuer key to evaluate", scope)
+				return nil, nil, nil, fmt.Errorf("W3C verification for scope %s produced no issuer key to evaluate", scope)
 			}
 			decision, err := c.trustEvaluator.Evaluate(ctx, &trust.EvaluationRequest{
 				SubjectID:      vc20Result.Issuer,
@@ -1571,12 +1578,12 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			})
 			if err != nil {
 				c.log.Error(err, "W3C issuer trust evaluation failed", "scope", scope, "issuer", vc20Result.Issuer)
-				return nil, nil, fmt.Errorf("W3C issuer trust evaluation failed for scope %s: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("W3C issuer trust evaluation failed for scope %s: %w", scope, err)
 			}
 			if !decision.Trusted {
 				c.log.Warn("W3C issuer not trusted", "scope", scope,
 					"issuer", vc20Result.Issuer, "reason", decision.Reason)
-				return nil, nil, fmt.Errorf("W3C issuer not trusted for scope %s: %s", scope, decision.Reason)
+				return nil, nil, nil, fmt.Errorf("W3C issuer not trusted for scope %s: %s", scope, decision.Reason)
 			}
 
 			// The type constraint the request carried, enforced on what came
@@ -1587,7 +1594,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// scope, which is the failure this check exists to prevent.
 			if !haveQuery {
 				c.log.Error(nil, "cannot recover the query this scope was requested under", "scope", scope)
-				return nil, nil, fmt.Errorf("cannot verify the constraint for scope %s: the request it was made under is no longer available", scope)
+				return nil, nil, nil, fmt.Errorf("cannot verify the constraint for scope %s: the request it was made under is no longer available", scope)
 			}
 			// Validate the query before trusting it as a constraint. Only
 			// UIInteraction validates the DCQL it is handed; a template-built
@@ -1598,12 +1605,12 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			// pick up anything added to it later for free.
 			if err := openid4vp.ValidateCredentialQuery(requested); err != nil {
 				c.log.Error(err, "the query this scope was requested under does not constrain it", "scope", scope)
-				return nil, nil, fmt.Errorf("the query for scope %s cannot constrain a credential: %w", scope, err)
+				return nil, nil, nil, fmt.Errorf("the query for scope %s cannot constrain a credential: %w", scope, err)
 			}
 			if !openid4vp.MatchTypeValues(vc20Result.TypeIRIs, requested.Meta.TypeValues) {
 				c.log.Error(nil, "returned W3C credential does not carry the requested types",
 					"scope", scope, "got", vc20Result.TypeIRIs, "want", requested.Meta.TypeValues)
-				return nil, nil, fmt.Errorf("the credential returned for scope %s does not carry the requested types", scope)
+				return nil, nil, nil, fmt.Errorf("the credential returned for scope %s does not carry the requested types", scope)
 			}
 
 			c.log.Debug("W3C VC verified successfully", "scope", scope,
@@ -1621,7 +1628,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 
 		default:
 			c.log.Error(nil, "Unknown credential format", "scope", scope, "format", format)
-			return nil, nil, fmt.Errorf("unknown credential format for scope %s", scope)
+			return nil, nil, nil, fmt.Errorf("unknown credential format for scope %s", scope)
 		}
 	}
 
@@ -1635,7 +1642,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			entries := scopeCredentials[scope]
 			if len(entries) == 0 {
 				c.log.Error(nil, "validations configured but no credentials extracted", "scope", scope)
-				return nil, nil, fmt.Errorf("validations configured for scope %s but no credentials were extracted", scope)
+				return nil, nil, nil, fmt.Errorf("validations configured for scope %s but no credentials were extracted", scope)
 			}
 			for _, cc := range entries {
 				// Validate against the verified credential claims (only disclosures
@@ -1643,7 +1650,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				// contain unbound/decoy entries.
 				if err := openid4vp.ValidateClaims(cc.Credential, scopeValidations); err != nil {
 					c.log.Error(err, "claim validation failed", "scope", scope)
-					return nil, nil, fmt.Errorf("claim validation failed for scope %s: %w", scope, err)
+					return nil, nil, nil, fmt.Errorf("claim validation failed for scope %s: %w", scope, err)
 				}
 			}
 		}
@@ -1665,12 +1672,12 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 						c.log.Info("Revocation check failed (fail-open: allowing)", "scope", scope, "err", err)
 					} else {
 						c.log.Error(err, "revocation check failed", "scope", scope)
-						return nil, nil, fmt.Errorf("revocation check failed for scope %s: %w", scope, err)
+						return nil, nil, nil, fmt.Errorf("revocation check failed for scope %s: %w", scope, err)
 					}
 				} else if result != nil && result.Status != revocation.StatusValid {
 					// Authoritative revocation/suspension — always reject regardless of fail_open
 					c.log.Error(nil, "credential has been revoked or suspended", "scope", scope, "status", result.Status.String(), "uri", result.URI, "index", result.Index)
-					return nil, nil, fmt.Errorf("credential for scope %s has been %s", scope, result.Status.String())
+					return nil, nil, nil, fmt.Errorf("credential for scope %s has been %s", scope, result.Status.String())
 				}
 			}
 		}
@@ -1684,7 +1691,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				tp, err := openid4vp.ExtractHolderKeyThumbprint(cc.Credential)
 				if err != nil {
 					c.log.Error(err, "failed to extract holder key thumbprint", "scope", scope)
-					return nil, nil, fmt.Errorf("failed to extract holder key for scope %s: %w", scope, err)
+					return nil, nil, nil, fmt.Errorf("failed to extract holder key for scope %s: %w", scope, err)
 				}
 				bindingCredentials = append(bindingCredentials, openid4vp.VerifiedCredentialBinding{
 					Scope:               scope,
@@ -1698,7 +1705,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		bindingResult, err := verifier.Verify(bindingCredentials)
 		if err != nil {
 			c.log.Error(err, "combined presentation binding verification error")
-			return nil, nil, fmt.Errorf("combined presentation binding verification failed: %w", err)
+			return nil, nil, nil, fmt.Errorf("combined presentation binding verification failed: %w", err)
 		}
 		if bindingResult != nil {
 			c.log.Debug("Combined presentation binding result",
@@ -1711,7 +1718,7 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				switch c.cfg.Verifier.CombinedPresentation.Enforcement {
 				case openid4vp.BindingEnforcementEnforce:
 					c.log.Error(bindingResult.Err(), "combined presentation binding verification failed")
-					return nil, nil, fmt.Errorf("combined presentation binding verification failed: credentials not bound to same holder")
+					return nil, nil, nil, fmt.Errorf("combined presentation binding verification failed: credentials not bound to same holder")
 				case openid4vp.BindingEnforcementWarn:
 					c.log.Info("combined presentation binding issues detected (warn mode)", "confidence", bindingResult.HighestConfidence, "err", bindingResult.Err())
 				}
@@ -1726,9 +1733,9 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 		uncovered, err := openid4vp.UncoveredTransactionData(authCtx.TransactionData, answeredTransactionQueries)
 		if err != nil || len(uncovered) > 0 {
 			c.log.Error(err, "transaction_data not covered by any presented credential", "uncovered", len(uncovered))
-			return nil, nil, invalidTransactionData("transaction_data not authorized by any presented credential")
+			return nil, nil, nil, invalidTransactionData("transaction_data not authorized by any presented credential")
 		}
 	}
 
-	return scopeCredentials, presentedJTIs, nil
+	return scopeCredentials, scopeFormats, presentedJTIs, nil
 }

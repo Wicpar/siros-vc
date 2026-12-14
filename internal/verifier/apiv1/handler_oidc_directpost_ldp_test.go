@@ -35,11 +35,11 @@ func TestResolveDirectPostEncrypted_PresentationAsJSONObject(t *testing.T) {
 		return string(out)
 	}
 
-	state, token, err := client.resolveDirectPost(t.Context(), &DirectPostRequest{
+	got, token, err := client.resolveDirectPost(t.Context(), &DirectPostRequest{
 		Response: encrypt(t, `{"state":"`+kid+`","vp_token":{"individualIdvc":[ `+presentation+` ]}}`),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, kid, state)
+	assert.Equal(t, kid, got.State)
 	assert.JSONEq(t, presentation, token, "the presentation reaches the W3C verification as the document the wallet sent")
 
 	documents, others := openid4vp.PartitionTokens(token)

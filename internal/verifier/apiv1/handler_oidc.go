@@ -727,42 +727,42 @@ type DirectPostResponse struct {
 // The decryption mirrors VerificationDirectPost, which has done this correctly
 // for the non-OIDC endpoint all along: the kid in the JWE header names the
 // ephemeral key cached for the session.
-func (c *Client) resolveDirectPost(ctx context.Context, req *DirectPostRequest) (state, vpToken string, err error) {
+func (c *Client) resolveDirectPost(ctx context.Context, req *DirectPostRequest) (openid4vp.VPResponse, string, error) {
 	if req.Response == "" {
 		if req.State == "" {
 			c.log.Error(nil, "direct_post has neither state nor an encrypted response")
-			return "", "", ErrInvalidRequest
+			return openid4vp.VPResponse{}, "", ErrInvalidRequest
 		}
-		return req.State, "", nil
+		return openid4vp.VPResponse{State: req.State}, "", nil
 	}
 
 	kid, err := jose.ExtractKIDFromCompactJWT(req.Response)
 	if err != nil {
 		c.log.Error(err, "failed to read the kid from the encrypted response")
-		return "", "", fmt.Errorf("encrypted response has no usable kid: %w", err)
+		return openid4vp.VPResponse{}, "", fmt.Errorf("encrypted response has no usable kid: %w", err)
 	}
 
 	privateEphemeralJWK, found := c.cacheService.EphemeralEncryptionKey.Get(ctx, kid)
 	if !found {
 		c.log.Debug("no ephemeral key for the encrypted response", "kid", kid)
-		return "", "", errors.New("ephemeral key not found for the encrypted response")
+		return openid4vp.VPResponse{}, "", errors.New("ephemeral key not found for the encrypted response")
 	}
 
 	decrypted, err := jwe.Decrypt([]byte(req.Response), jwe.WithKey(jwa.ECDH_ES(), privateEphemeralJWK))
 	if err != nil {
 		c.log.Error(err, "failed to decrypt the direct_post response", "kid", kid)
-		return "", "", fmt.Errorf("failed to decrypt the response: %w", err)
+		return openid4vp.VPResponse{}, "", fmt.Errorf("failed to decrypt the response: %w", err)
 	}
 
 	vpResponse := openid4vp.VPResponse{}
 	if err := json.Unmarshal(decrypted, &vpResponse); err != nil {
 		c.log.Warn("the decrypted direct_post response could not be parsed", "error", err.Error())
-		return "", "", vpResponseParseError(err)
+		return openid4vp.VPResponse{}, "", vpResponseParseError(err)
 	}
 
 	if vpResponse.State == "" {
 		c.log.Error(nil, "decrypted direct_post response carries no state")
-		return "", "", ErrInvalidRequest
+		return openid4vp.VPResponse{}, "", ErrInvalidRequest
 	}
 
 	// The state must name the session this JWE was encrypted FOR. Decryption
@@ -777,14 +777,14 @@ func (c *Client) resolveDirectPost(ctx context.Context, req *DirectPostRequest) 
 	// kid the wallet echoes back.
 	if vpResponse.State != kid {
 		c.log.Error(nil, "encrypted direct_post state does not match the key it was encrypted to", "kid", kid, "state", vpResponse.State)
-		return "", "", errors.New("the encrypted response names a different session than the key it was encrypted to")
+		return openid4vp.VPResponse{}, "", errors.New("the encrypted response names a different session than the key it was encrypted to")
 	}
 
 	// Before counting, because the count cannot see what it does not
 	// hold. See refuseUnusableOIDCPresentations.
 	if err := refuseUnusableOIDCPresentations(vpResponse); err != nil {
 		c.log.Error(err, "encrypted direct_post carried a presentation this flow cannot use", "state", vpResponse.State)
-		return "", "", err
+		return openid4vp.VPResponse{}, "", err
 	}
 
 	// This flow maps one credential to the OIDC claims it issues, so several
@@ -795,10 +795,10 @@ func (c *Client) resolveDirectPost(ctx context.Context, req *DirectPostRequest) 
 	}
 	if len(tokens) != 1 {
 		c.log.Error(nil, "encrypted direct_post did not carry exactly one VP token", "count", len(tokens), "state", vpResponse.State)
-		return "", "", fmt.Errorf("expected exactly one VP token in the encrypted response, got %d", len(tokens))
+		return openid4vp.VPResponse{}, "", fmt.Errorf("expected exactly one VP token in the encrypted response, got %d", len(tokens))
 	}
 
-	return vpResponse.State, tokens[0], nil
+	return vpResponse, tokens[0], nil
 }
 
 // refuseUnusableOIDCPresentations rejects a response carrying a
@@ -837,10 +837,11 @@ func refuseUnusableOIDCPresentations(vpResponse openid4vp.VPResponse) error {
 func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) (*DirectPostResponse, error) {
 	// An encrypted response has to be opened before anything in it can be
 	// used - including the state this session is looked up by.
-	state, encryptedVPToken, err := c.resolveDirectPost(ctx, req)
+	vpResponse, encryptedVPToken, err := c.resolveDirectPost(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	state := vpResponse.State
 
 	// Get session by state. In this flow state IS the session id: the request
 	// object sets state = sessionID, and the ephemeral key is cached under the
@@ -909,10 +910,52 @@ func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) 
 		return nil, ErrInvalidVP
 	}
 
-	// Extract and map claims from VP token
-	oidcClaims, err := c.extractAndMapClaims(ctx, vpToken, strings.Join(session.Scopes, " "))
+	// THE presentation is verified here, by the same pipeline the UI
+	// direct-post path uses, before a single claim is read.
+	//
+	// This flow used to map claims straight out of the raw vp_token through
+	// extractAndMapClaims, which is a PARSER: for every format but W3C it
+	// checked no issuer signature, no issuer trust, no device binding and no
+	// nonce, and wrote the result to session.VerifiedClaims. A forged,
+	// untrusted mdoc logged in (GHSA-jq89-345v-rgrm). Claims on this path
+	// must come from verifyPresentedScopes and nowhere else.
+	//
+	// A plaintext direct_post carries one bare token with no DCQL envelope,
+	// which is the "_default" key vpTokensForScope resolves - and it accepts
+	// it only when the request asked for exactly one credential, so a bare
+	// token cannot be attributed to an ambiguous request.
+	if vpResponse.VPToken == nil && vpToken != "" {
+		vpResponse.VPToken = map[string][]string{"_default": {vpToken}}
+	}
+	scopeCredentials, scopeFormats, presentedJTIs, err := c.verifyPresentedScopes(ctx, session, vpResponse, false)
 	if err != nil {
-		c.log.Error(err, "Failed to extract and map claims from VP token")
+		c.log.Error(err, "presentation verification failed on the OIDC direct-post path", "state", state)
+		return nil, ErrInvalidVP
+	}
+
+	// Replay protection, released if anything below fails so that a retry of
+	// a genuine response is not refused as a replay - the same contract
+	// VerificationDirectPost keeps.
+	var claimedJTIs []string
+	completed := false
+	defer func() {
+		if !completed {
+			for _, jti := range claimedJTIs {
+				c.cacheService.UsedJTI.Delete(context.WithoutCancel(ctx), jti)
+			}
+		}
+	}()
+	for _, jti := range presentedJTIs {
+		if err := c.claimJTI(ctx, jti); err != nil {
+			c.log.Error(err, "jti not accepted on the OIDC direct-post path", "state", state)
+			return nil, ErrInvalidVP
+		}
+		claimedJTIs = append(claimedJTIs, jti)
+	}
+
+	oidcClaims, err := c.mapVerifiedOIDCClaims(session, scopeCredentials, scopeFormats)
+	if err != nil {
+		c.log.Error(err, "Failed to map claims from the verified presentation")
 		return nil, ErrInvalidVP
 	}
 
@@ -980,6 +1023,9 @@ func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) 
 	}
 
 	c.log.Info("VP processed successfully", "session_id", session.SessionID, "claims_count", len(oidcClaims))
+
+	// Past every check and persisted: the claimed jti values stay claimed.
+	completed = true
 
 	// Cross-device (QR / native wallet): the /authorize page is still
 	// polling and will redirect the original browser to the RP. Returning

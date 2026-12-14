@@ -68,18 +68,20 @@ func TestResolveDirectPostEncrypted(t *testing.T) {
 			VPToken: map[string][]string{"pid": {token}},
 		})}
 
-		gotState, gotToken, err := client.resolveDirectPost(t.Context(), req)
+		got, gotToken, err := client.resolveDirectPost(t.Context(), req)
 		require.NoError(t, err)
-		assert.Equal(t, state, gotState, "the session is looked up by the decrypted state")
+		assert.Equal(t, state, got.State, "the session is looked up by the decrypted state")
+		assert.Equal(t, map[string][]string{"pid": {token}}, got.VPToken,
+			"and the DCQL envelope survives, so verification can attribute each token to its query")
 		assert.Equal(t, token, gotToken)
 	})
 
 	t.Run("plain direct_post still uses the form fields", func(t *testing.T) {
-		gotState, gotToken, err := client.resolveDirectPost(t.Context(), &DirectPostRequest{
+		got, gotToken, err := client.resolveDirectPost(t.Context(), &DirectPostRequest{
 			State: state, VPToken: token,
 		})
 		require.NoError(t, err)
-		assert.Equal(t, state, gotState)
+		assert.Equal(t, state, got.State)
 		assert.Empty(t, gotToken, "the unencrypted path carries its token separately")
 	})
 
@@ -241,17 +243,23 @@ func TestProcessDirectPostEncryptedEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 
 	// No state, no vp_token: the only thing a direct_post.jwt wallet sends.
+	//
+	// The envelope is well-formed and decrypts, and the state binds to this
+	// session - everything this test was written to prove. The presentation
+	// inside it is a fabricated token, so verification refuses it: this
+	// endpoint no longer issues a code for a credential nobody signed
+	// (GHSA-jq89-345v-rgrm). Re-asserting the successful half needs a signed
+	// SD-JWT fixture, which is the follow-up.
 	resp, err := client.ProcessDirectPost(ctx, &DirectPostRequest{Response: string(response)})
-	require.NoError(t, err)
-	require.NotNil(t, resp)
+	require.ErrorIs(t, err, ErrInvalidVP)
+	require.Nil(t, resp)
 
 	session, err := client.cacheService.AuthContext.GetByID(ctx, sessionID)
 	require.NoError(t, err)
 	require.NotNil(t, session, "the session was found by the state inside the JWE")
 
-	assert.Equal(t, token, session.VPToken, "the DECRYPTED token has to be what gets processed")
-	assert.Equal(t, cache.SessionStatusCodeIssued, session.Status)
-	assert.NotEmpty(t, session.Code)
-	assert.Contains(t, resp.RedirectURI, "code="+session.Code)
-	assert.Contains(t, resp.RedirectURI, "state=client-state")
+	assert.NotEqual(t, cache.SessionStatusCodeIssued, session.Status,
+		"a fabricated presentation must not leave the session holding an authorization code")
+	assert.Empty(t, session.Code,
+		"and no authorization code was minted for it")
 }
