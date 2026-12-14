@@ -42,7 +42,7 @@ asked or when the change is cross-cutting.
 ### Readiness / health
 
 - Every microservice (apigw, issuer, registry, verifier) exposes health via a
-  shared aggregator: `pkg/status.Aggregator`.
+  shared aggregator: `internal/status.Aggregator`.
 - Components implement the Prober contract:
   `HealthProbe(ctx context.Context) error` — `nil` = healthy, non-nil error is
   surfaced verbatim.
@@ -84,7 +84,7 @@ asked or when the change is cross-cutting.
 
 - Populated via `-ldflags "-X github.com/sirosfoundation/siros-vc/internal/status.<Name>=<value>"`.
   The canonical list is in `dockerfiles/worker`. Any new build variable
-  belongs in `pkg/status` too.
+  belongs in `internal/status` too.
 
 ## Go idioms
 
