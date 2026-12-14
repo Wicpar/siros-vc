@@ -375,721 +375,10 @@ func (c *Client) VerificationDirectPost(ctx context.Context, req *VerificationDi
 	u.RawQuery = q.Encode()
 	redirectURI := u.String()
 
-	// Process all VP tokens for the requested scopes
-	// Only the scopes a credential query actually stands for. authCtx.Scopes is
-	// the raw OIDC scope list, which carries "openid" (always, per OIDC Core)
-	// and whatever else the RP asked for - the shipped eudi_pid_basic template
-	// is selected by "pid profile". Requiring a VP token for those meant any
-	// request naming more than one scope failed here, since no wallet returns a
-	// credential for "profile".
-	// A session created before ScopeQueryIDs existed has a cached DCQLQuery and
-	// no mapping, so a template-built query's response would not resolve. The
-	// mapping is a pure function of the request, so rebuild it rather than fail
-	// a presentation the user has already completed mid rolling deploy.
-	//
-	// Held locally, never written back: MemoryStore.Get returns the cached
-	// *AuthorizationContext itself, so assigning here would mutate an object
-	// concurrent direct-post requests are reading.
-	scopeQueryIDs := authCtx.ScopeQueryIDs
-	if scopeQueryIDs == nil && authCtx.DCQLQuery != nil {
-		if rebuilt := c.ScopeQueryIDs(ctx, authCtx.DCQLQuery, authCtx.Scopes); len(rebuilt) > 0 {
-			c.log.Info("rebuilt the scope-to-query mapping for a session that predates it", "scopes", authCtx.Scopes)
-			scopeQueryIDs = rebuilt
-		}
-	}
-
-	// A query that asked for nothing cannot be satisfied by anything.
-	if authCtx.DCQLQuery != nil && len(authCtx.DCQLQuery.Credentials) == 0 {
-		c.log.Error(nil, "DCQL query requests no credentials", "scopes", authCtx.Scopes)
-		return nil, fmt.Errorf("DCQL query requests no credentials")
-	}
-	// Unconditional: with no credential scope the loop below runs zero times
-	// and caches a successful presentation having validated no VP token. The
-	// check used to fire only when the query had credentials, so a query with
-	// none skipped it.
-	credentialScopes := c.credentialScopes(authCtx, scopeQueryIDs)
-	if len(credentialScopes) == 0 {
-		c.log.Error(nil, "no requested scope corresponds to a requested credential", "scopes", authCtx.Scopes)
-		return nil, fmt.Errorf("no requested scope corresponds to a requested credential")
-	}
-	// Two scopes must not resolve to one vp_token key. resolveScopeQueries
-	// refuses to build such a mapping, but a session cached before it existed
-	// reaches here with only its persisted pairs - and a scope that IS a query
-	// id resolves to itself, so it can collide with another scope mapped onto
-	// it. Both would then read the same credential and validate it twice,
-	// under each scope's rules.
-	claimedBy := make(map[string]string, len(credentialScopes))
-	for _, scope := range credentialScopes {
-		key := queryIDForScopeIn(scopeQueryIDs, scope)
-		if owner, taken := claimedBy[key]; taken {
-			c.log.Error(nil, "two scopes resolve to the same DCQL query id", "query_id", key, "scopes", []string{owner, scope})
-			return nil, fmt.Errorf("scopes %q and %q both resolve to DCQL query id %q; the response cannot be attributed", owner, scope, key)
-		}
-		claimedBy[key] = scope
-	}
-
-	defaultAllowed := c.defaultTokenAllowed(authCtx, scopeQueryIDs, credentialScopes)
-
-	scopeCredentials := make(map[string][]sdjwtvc.CredentialCache, len(credentialScopes))
-	var answeredTransactionQueries, presentedJTIs []string
-
-	for _, scope := range credentialScopes {
-		// circuit_zk first, and out of the format switch below.
-		//
-		// Every other format's presentation is a STRING, and
-		// vpTokensForScope takes it as one; a circuit_zk presentation
-		// is an object whose validation needs the raw bytes, because
-		// a repeated member or handle cannot be seen after decoding.
-		// Routing it through the string path would re-encode it, and
-		// re-encoded bytes are exactly the ones a duplicate check can
-		// no longer see.
-		//
-		// Selected by the REQUEST - the DCQL credential query's own
-		// format - and never by anything in the response.
-		//
-		// requestedQueryExact, NOT requestedQuery: the latter falls
-		// back to the sole credential query when a scope maps to
-		// none, which is right for a legacy session whose mapping was
-		// lost but wrong as a routing decision. An unclaimed scope
-		// would inherit another query's format, take this path, and
-		// have that query's presentation cached under its own name -
-		// the attribution check in vpTokensForScope, which is what
-		// refuses exactly that, never runs on this path.
-		//
-		// A scope no credential query names belongs in the loop
-		// below, where it fails.
-		if query, known := c.requestedQueryExact(authCtx, scopeQueryIDs, scope); known && openid4vp.IsZkpReqFormat(query.Format) {
-			responseURI, err := c.zkResponseURI(authCtx, scope)
-			if err != nil {
-				return nil, err
-			}
-			credentials, err := c.verifyCircuitZkScope(ctx, authCtx, vpResponse, scope, query, req.DCAPI, responseURI)
-			if err != nil {
-				return nil, err
-			}
-			scopeCredentials[scope] = append(scopeCredentials[scope], credentials...)
-			continue
-		}
-
-		vpTokens, err := c.vpTokensForScope(authCtx, scopeQueryIDs, defaultAllowed, vpResponse, scope)
-		if err != nil {
-			return nil, err
-		}
-		if len(vpTokens) > 1 {
-			c.log.Info("multiple VP tokens received for scope, using first", "scope", scope, "count", len(vpTokens))
-		}
-		vpToken := vpTokens[0]
-
-		responseParams := &openid4vp.ResponseParameters{}
-		responseParams.State = vpResponse.State
-		responseParams.VPToken = vpToken
-
-		// Detect credential format and process accordingly
-		format := detectCredentialFormat(vpToken)
-		c.log.Debug("Detected credential format", "scope", scope, "format", format)
-
-		// The wallet does not get to choose which format answers a scope.
-		// Detection reads the token; the request said what was asked for.
-		// The wallet does not get to choose which format answers a scope.
-		// Detection reads the token; the request said what was asked for.
-		//
-		// The wallet does not get to choose which format answers a scope.
-		// Detection reads the token; the request said what was asked for.
-		//
-		// Conditional, and the condition now means something narrower than
-		// it used to. requestedQuery could not resolve a multi-credential
-		// template whose query ids differ from the scope - which is most of
-		// the shipped ones - so every such response took the log-and-continue
-		// path and was never checked. It consults the session's
-		// scope-to-query mapping now, so those resolve.
-		//
-		// What is left unresolvable is a session whose DCQL query is not
-		// available here at all: the persisted one comes back nil from Mongo
-		// and the request-object cache is per-process unless
-		// common.ha.enable is on, so a response landing on a replica that
-		// never saw the request is an ordinary deployment shape rather than
-		// an attack, and nothing downstream could check a constraint for it
-		// either. Refusing that is a deployment decision (it would require HA
-		// caching), not one to take inside a format check.
-		//
-		// A scope the request does NOT ask for never reaches here:
-		// vpTokensForScope refuses it above, because its key names no
-		// credential query. So this is not the gap it looks like.
-		if requested, ok := c.requestedQuery(authCtx, scopeQueryIDs, scope); ok {
-			if !formatMatchesRequest(format, requested.Format) {
-				c.log.Error(nil, "returned credential format does not answer the request",
-					"scope", scope, "detected", format, "requested", requested.Format)
-				return nil, fmt.Errorf("scope %s was requested as %q but the response is %q", scope, requested.Format, format)
-			}
-		} else {
-			c.log.Warn("cannot check the returned format against the request: this session's DCQL query is not available on this replica",
-				"scope", scope, "detected", format)
-		}
-
-		// ResponseParameters.Validate parses the token as an SD-JWT, so it can
-		// only speak for that format - it rejected a perfectly good mdoc or
-		// JSON-LD token as "invalid JWT format". Each format's own branch
-		// below validates it properly; this stays as the SD-JWT shape check
-		// it always was.
-		if format == FormatSDJWT {
-			if err := responseParams.Validate(); err != nil {
-				c.log.Error(err, "response parameters validation failed", "scope", scope)
-				return nil, fmt.Errorf("invalid response for scope %s: %w", scope, err)
-			}
-		}
-
-		// transaction_data: the entries bound to this credential query must be
-		// answered by an SD-JWT VC (EC TS12 v1.0.1 covers nothing else, and
-		// OpenID4VP's transaction_data_hashes is defined only for it here).
-		// Any other format could not have committed to the transaction, so
-		// it is refused rather than accepted without the check.
-		scopeQueryID := queryIDForScopeIn(scopeQueryIDs, scope)
-		if len(authCtx.TransactionData) > 0 {
-			bound, err := openid4vp.TransactionDataForCredential(authCtx.TransactionData, scopeQueryID)
-			if err != nil {
-				c.log.Error(err, "session transaction_data is unreadable", "scope", scope)
-				return nil, invalidTransactionData("session transaction_data is unreadable")
-			}
-			if len(bound) > 0 {
-				if format != FormatSDJWT {
-					c.log.Error(nil, "transaction_data answered by a format that cannot carry it", "scope", scope, "format", format)
-					return nil, invalidTransactionData("transaction_data requires an SD-JWT VC presentation for %q", scopeQueryID)
-				}
-				answeredTransactionQueries = append(answeredTransactionQueries, scopeQueryID)
-			}
-		}
-
-		switch format {
-		case FormatSDJWT:
-			// SD-JWT: Use VPTokenValidator for format validation, then evaluateIssuerTrust for sig+trust
-			validator := &openid4vp.VPTokenValidator{
-				Nonce:           authCtx.Nonce,
-				ClientID:        authCtx.ClientID,
-				ValidateFormat:  false, // We do real signature verification in evaluateIssuerTrust
-				CheckRevocation: false,
-			}
-			if len(authCtx.TransactionData) > 0 {
-				validator.TransactionData = authCtx.TransactionData
-				validator.CredentialQueryID = scopeQueryID
-				validator.ResponseModes = authCtx.TransactionDataResponseModes
-			}
-
-			if err := validator.Validate(responseParams.VPToken); err != nil {
-				c.log.Error(err, "VP Token validation failed", "scope", scope)
-				if txErr, ok := errors.AsType[*openid4vp.ErrorResponse](err); ok && txErr.ErrorCode == openid4vp.ErrorInvalidTransactionData {
-					refusal := invalidTransactionData("%s", txErr.ErrorDescription)
-					refusal.Cause = err
-					return nil, refusal
-				}
-				return nil, fmt.Errorf("VP Token validation failed for scope %s: %w", scope, err)
-			}
-
-			c.log.Debug("VP Token format validated successfully", "scope", scope)
-
-			// Evaluate trust (includes signature verification) via JWTTrustVerifier
-			if err := c.jwtTrustVerifier.EvaluateIssuerTrust(ctx, responseParams.VPToken, scope); err != nil {
-				c.log.Error(err, "issuer trust evaluation failed", "scope", scope)
-				return nil, fmt.Errorf("issuer trust evaluation failed for scope %s: %w", scope, err)
-			}
-
-			// Parse SD-JWT credential
-			// Parse credential claims (recursively resolves nested _sd disclosures)
-			parsed, err := sdjwtvc.Token(responseParams.VPToken).Parse()
-			if err != nil {
-				c.log.Error(err, "failed to parse sd-jwt credential", "scope", scope)
-				return nil, err
-			}
-
-			// A credential that answers a transaction_data-bound query must be
-			// of the type that query names: the amr and other TS12 claims are
-			// the wallet's own words, and nothing else ties them to an SCA
-			// attestation. Trust evaluation does not enforce the requested vct.
-			if slices.Contains(answeredTransactionQueries, scopeQueryID) {
-				if err := c.checkBoundCredentialType(authCtx, scopeQueryIDs, scope, parsed.Claims); err != nil {
-					c.log.Error(err, "credential does not match the transaction_data-bound query", "scope", scope)
-					return nil, err
-				}
-			}
-
-			// Claimed only once the whole response has passed, below.
-			if validator.PresentedJTI != "" {
-				presentedJTIs = append(presentedJTIs, validator.PresentedJTI)
-			}
-
-			c.log.Debug("Parsed SD-JWT credential",
-				"scope", scope,
-				"disclosures_count", len(parsed.Disclosures),
-				"claims_keys", claimKeys(parsed.Claims),
-			)
-
-			// Build display claims from the resolved credential map.
-			// This ensures nested disclosures (place_of_birth, address, etc.)
-			// are shown with their resolved values rather than raw _sd hashes.
-			displayClaims := credentialToDisclosers(parsed.Claims)
-
-			// Add to per-scope credential cache
-			scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
-				Scope:      scope,
-				Credential: parsed.Claims,
-				Claims:     displayClaims,
-			})
-
-		case FormatMDoc:
-			// mDOC: Use MDocHandler which delegates to TrustEvaluator
-			if c.trustEvaluator == nil {
-				c.log.Error(nil, "TrustEvaluator required for mDOC verification", "scope", scope)
-				return nil, fmt.Errorf("TrustEvaluator not configured for mDOC verification")
-			}
-
-			mdocHandler, err := mdoc.NewMDocHandler(
-				mdoc.WithMDocTrustEvaluator(c.trustEvaluator),
-			)
-			if err != nil {
-				c.log.Error(err, "failed to create mDOC handler", "scope", scope)
-				return nil, fmt.Errorf("failed to create mDOC handler for scope %s: %w", scope, err)
-			}
-
-			mdocResult, err := mdocHandler.VerifyAndExtract(ctx, vpToken)
-			if err != nil {
-				c.log.Error(err, "mDOC verification failed", "scope", scope)
-				return nil, fmt.Errorf("mDOC verification failed for scope %s: %w", scope, err)
-			}
-
-			c.log.Debug("mDOC verified successfully", "scope", scope, "doc_count", len(mdocResult.Documents))
-
-			// Convert mDOC claims to credential cache format
-			for docType, docClaims := range mdocResult.Documents {
-				// Reuse a single GetClaims() result for consistency
-				verifiedClaims := docClaims.GetClaims()
-				// Convert map claims to []Discloser format
-				disclosers := mapToDisclosers(verifiedClaims)
-				// Augment verified claims map for validation and caching
-				verifiedClaims["docType"] = docType
-				// Convert map[string]map[string]any to map[string]any so resolvePath can traverse it
-				nsMap := make(map[string]any, len(docClaims.Namespaces))
-				for ns, items := range docClaims.Namespaces {
-					nsMap[ns] = items
-				}
-				verifiedClaims["namespaces"] = nsMap
-				// Same shape as an SD-JWT status claim, so the revocation registry reads it unchanged.
-				statusClaim, err := mdocStatusClaim(docClaims.Status)
-				if err != nil {
-					c.log.Error(err, "invalid mDOC status reference", "scope", scope)
-					return nil, fmt.Errorf("invalid mDOC status reference for scope %s: %w", scope, err)
-				}
-				if statusClaim != nil {
-					// A data element called "status" would hide the signed MSO status from the revocation check.
-					if _, clash := verifiedClaims["status"]; clash {
-						return nil, fmt.Errorf("mDOC for scope %s carries a %q data element next to an MSO status", scope, "status")
-					}
-					verifiedClaims["status"] = statusClaim
-				}
-				scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
-					Scope:      scope,
-					Credential: verifiedClaims,
-					Claims:     disclosers,
-				})
-			}
-
-		case FormatMDocZK:
-			// ZK mDOC: zero-knowledge proof of possession (+ optional
-			// pairwise pseudonym) over an mdoc credential. Native proof
-			// verification (nativeVerifyZkProofWithPPID) is real when
-			// vc-verifier is built with the "zknative" Go build tag (see
-			// pkg/mdoc/zk_native_cgo.go); the default build returns a
-			// specific ErrNativeZkVerifyNotImplemented-derived error past
-			// the trust/matching checks below. See
-			// docs/ZK_PPID_VERIFICATION_PLAN.md.
-			if c.trustEvaluator == nil {
-				c.log.Error(nil, "TrustEvaluator required for ZK mDOC verification", "scope", scope)
-				return nil, fmt.Errorf("TrustEvaluator not configured for ZK mDOC verification")
-			}
-
-			zkHandler, err := mdoc.NewZkHandler(mdoc.ZkVerifierConfig{
-				TrustEvaluator:   c.trustEvaluator,
-				ZkCircuitSources: c.cfg.Verifier.ZkCircuits.Sources,
-			})
-			if err != nil {
-				c.log.Error(err, "failed to create ZK mDOC handler", "scope", scope)
-				return nil, fmt.Errorf("failed to create ZK mDOC handler for scope %s: %w", scope, err)
-			}
-
-			// Find this scope's CredentialQuery (by the "scope == query ID"
-			// convention this codebase's own DCQL builders use - see
-			// buildDCQLQueryFromConfig in client.go) to recover
-			// zk_system_type/ppid_context, and the requested claims in their
-			// original request order - see ZkPresentationContext.
-			// RequestedClaimIDs's doc comment for why order matters here.
-			// Best-effort: if no DCQL query was cached for this session (or
-			// none matches), RequestedZkSystems/RequestedClaimIDs are both
-			// empty and verification correctly fails (zk_system_type
-			// matching, then buildZkAttributes' own empty-order guard)
-			// rather than silently skipping either check.
-			var zkMeta openid4vp.MetaQuery
-			var requestedClaimIDs []string
-			// authCtx.DCQLQuery is the Mongo-persisted copy - confirmed live
-			// (via a temporary debug log, since removed) that it comes back
-			// nil here even for a session whose consent screen the wallet
-			// just correctly rendered from the SAME original DCQL query,
-			// meaning the query itself was never lost, only this particular
-			// round-trip through AuthContext's Mongo store. Fall back to
-			// RequestObjectCache (the HA-backed cache keyed by
-			// RequestObjectID; backed by Mongo when cfg.Common.HA.Enable is
-			// set, in-memory otherwise) - it holds the exact RequestObject
-			// that was signed and served to the wallet at
-			// /verification/request-object (see VerificationRequestObject),
-			// which necessarily carries the same DCQLQuery the wallet just
-			// demonstrably parsed correctly.
-			dcqlQuery := authCtx.DCQLQuery
-			if dcqlQuery == nil {
-				if requestObject, found := c.cacheService.RequestObject.Get(ctx, authCtx.RequestObjectID); found {
-					dcqlQuery = requestObject.DCQLQuery
-				}
-			}
-			if dcqlQuery != nil {
-				// By the scope's QUERY ID, not the scope: a template names its
-				// queries whatever its author chose, so matching on the scope
-				// found nothing for a template-built request and left zkMeta
-				// empty - the ZK verification then failed for want of a
-				// zk_system_type that was in the query all along.
-				queryID := queryIDForScopeIn(scopeQueryIDs, scope)
-				for _, cq := range dcqlQuery.Credentials {
-					if cq.ID == queryID && openid4vp.IsMdocZkFormat(cq.Format) {
-						zkMeta = cq.Meta
-						requestedClaimIDs = append(requestedClaimIDs, claimNames(cq.Claims)...)
-						break
-					}
-				}
-			}
-
-			// SessionTranscript for the OpenID4VP redirect flow. CONFIRMED
-			// LIVE as the exact cause of a real "InvalidSumcheckProof"
-			// rejection of a genuinely valid proof: this endpoint path MUST
-			// match the responseURI actually sent to the wallet as
-			// requestObject.ResponseURI (see UIInteraction/CreateRequestObject,
-			// which use "direct_post", not "oidc-direct_post" - the latter
-			// belongs to a wholly separate OIDC RP flow with its own
-			// session/state cache namespace, see _submitDCAPIResponse's
-			// identical distinction in presentation-definition.js). Any
-			// difference here changes handoverInfo's encoded bytes, which
-			// changes its SHA-256 digest, which changes the whole
-			// SessionTranscript the ZK proof's Fiat-Shamir transcript was
-			// built against - a wallet-side proof built over the real
-			// "direct_post" responseURI can never verify against a
-			// recomputed transcript using a different one, regardless of
-			// whether the underlying disclosed claims are correct.
-			responseURI, err := c.zkResponseURI(authCtx, scope)
-			if err != nil {
-				return nil, err
-			}
-			// BuildOID4VPSessionTranscript's own doc comment: the JWK
-			// thumbprint is nil "unless the request advertised an
-			// encryption key for the response". Every request that reaches
-			// this handler advertised one, so passing nil unconditionally
-			// contradicted the documented condition and silently left the ZK
-			// proof's Fiat-Shamir transcript unbound from the encryption key
-			// the wallet actually saw and included in its own transcript.
-			//
-			// The writer is UIInteraction: it sets EphemeralEncryptionKeyID
-			// for every session and caches the key under it, and both request
-			// objects it builds carry a ".jwt" response mode, so the key is
-			// advertised on both delivery channels.
-			//
-			// Not CreateRequestObject, which an earlier version of this
-			// comment cited as the proof - it attaches ClientMetadata.JWKS
-			// only when its response mode requires encryption, and
-			// OIDCRelyingPartyResponseMode can return plain direct_post. It
-			// also serves a different flow, which answers on
-			// oidc-direct_post and never arrives here, so it could not have
-			// established anything about this request either way. The guard
-			// below is still on the key ID rather than on the response mode,
-			// so a future caller that leaves it unset gets a nil thumbprint
-			// rather than a wrong one.
-			readerPubKeyThumbprint, err := c.readerKeyThumbprint(ctx, authCtx, scope)
-			if err != nil {
-				return nil, err
-			}
-			// The handover follows how the response arrived, because the two
-			// hash different things and a wallet only ever produced one of
-			// them (SUNET/vc#652, SUNET/vc#655). A request_uri response binds
-			// to the response URI and client_id; a DC API response binds to
-			// the calling origin instead.
-			//
-			// Both carry the reader-key thumbprint, for the reason given
-			// above: a dc_api.jwt response is always encrypted, so leaving it
-			// out of that branch would reintroduce exactly the unbinding the
-			// block above fixes.
-			var origin string
-			if req.DCAPI {
-				origin, err = c.dcAPIOriginFor(authCtx)
-				if err != nil {
-					c.log.Error(err, "cannot determine the DC API origin for the session transcript", "scope", scope)
-					return nil, err
-				}
-			}
-			sessionTranscript, err := zkSessionTranscript(req.DCAPI, origin, authCtx.ClientID, authCtx.Nonce, responseURI, readerPubKeyThumbprint)
-			if err != nil {
-				c.log.Error(err, "failed to build ZK session transcript", "scope", scope, "dc_api", req.DCAPI)
-				return nil, fmt.Errorf("failed to build ZK session transcript for scope %s: %w", scope, err)
-			}
-			zkResult, err := zkHandler.VerifyAndExtract(ctx, vpToken, mdoc.ZkPresentationContext{
-				SessionID:          authCtx.SessionID,
-				ClientID:           authCtx.ClientID,
-				PPIDContext:        zkMeta.PPIDContext,
-				RequestedZkSystems: zkMeta.ZKSystemType,
-				RequestedClaimIDs:  requestedClaimIDs,
-				SessionTranscript:  sessionTranscript,
-			})
-			if err != nil {
-				c.log.Error(err, "ZK mDOC verification failed", "scope", scope)
-				return nil, fmt.Errorf("ZK mDOC verification failed for scope %s: %w", scope, err)
-			}
-
-			c.log.Debug("ZK mDOC verified successfully", "scope", scope, "doc_count", len(zkResult.Documents))
-
-			for docType, docResult := range zkResult.Documents {
-				verifiedClaims := docResult.GetClaims()
-				disclosers := mapToDisclosers(verifiedClaims)
-				verifiedClaims["docType"] = docType
-				nsMap := make(map[string]any, len(docResult.Claims))
-				for ns, items := range docResult.Claims {
-					nsMap[ns] = items
-				}
-				verifiedClaims["namespaces"] = nsMap
-				scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
-					Scope:      scope,
-					Credential: verifiedClaims,
-					Claims:     disclosers,
-				})
-			}
-
-		case FormatVC20:
-			// W3C VC 2.0 Data Integrity. The cryptosuites, RDF canonicalization
-			// and JSON-LD handling live in openid4vp.VC20Handler; what the
-			// verifier supplies is key resolution, which is the same trust
-			// evaluator the other formats use - trust.KeyResolver and
-			// openid4vp.VC20KeyResolver declare the same method, and both
-			// configured evaluators implement it.
-			resolver, ok := c.trustEvaluator.(trust.KeyResolver)
-			if !ok {
-				c.log.Error(nil, "trust evaluator cannot resolve verification methods", "scope", scope)
-				return nil, fmt.Errorf("W3C VC verification for scope %s needs a key-resolving trust evaluator", scope)
-			}
-
-			// The holder's key is a different question from the issuer's, and
-			// it is not the trust service's to answer. A did:key or did:jwk
-			// carries its key in the identifier, and no registry lists a
-			// holder, so putting the presentation proof's verification method
-			// to the PDP denies every presentation that carries one ("no
-			// registry returned positive match"). The OIDC path resolves it
-			// locally; this is the same exchange reached through a session,
-			// and it resolves it the same way. The issuer's key still always
-			// comes from the trust resolver.
-			vc20Opts := []openid4vp.VC20HandlerOption{
-				openid4vp.WithVC20KeyResolver(newIssuerKeyResolver(resolver)),
-				openid4vp.WithVC20HolderKeyResolver(newHolderKeyResolver(resolver)),
-			}
-
-			// Holder binding, when the request asked for it (the OpenID4VP
-			// default). The credential's issuer proof says it was issued; only
-			// a proof over the PRESENTATION, carrying this session's nonce and
-			// naming this verifier, says the holder is presenting it now.
-			requested, haveQuery := c.requestedQuery(authCtx, scopeQueryIDs, scope)
-			if !haveQuery || requested.RequiresCryptographicHolderBinding() {
-				vc20Opts = append(vc20Opts, openid4vp.WithVC20PresentationBinding(authCtx.Nonce, authCtx.ClientID))
-			}
-
-			vc20Handler, err := openid4vp.NewVC20Handler(vc20Opts...)
-			if err != nil {
-				c.log.Error(err, "failed to create W3C VC handler", "scope", scope)
-				return nil, fmt.Errorf("failed to create W3C VC handler for scope %s: %w", scope, err)
-			}
-
-			vc20Result, err := vc20Handler.VerifyAndExtract(ctx, vpToken)
-			if err != nil {
-				c.log.Error(err, "W3C VC verification failed", "scope", scope)
-				return nil, fmt.Errorf("W3C VC verification failed for scope %s: %w", scope, err)
-			}
-
-			// Resolving the issuer's key says who signed it, not whether we
-			// trust them. The SD-JWT and mdoc branches both put that decision
-			// to the evaluator, and a PDP configured to deny an issuer has to
-			// deny it here too.
-			//
-			// The key the signature was VERIFIED with, not a fresh resolution
-			// of the same verification method: a rotating or remote resolver
-			// can answer differently the second time, and then the key trusted
-			// is not the key that signed.
-			if vc20Result.IssuerKey == nil {
-				c.log.Error(nil, "W3C verification returned no issuer key to evaluate", "scope", scope)
-				return nil, fmt.Errorf("W3C verification for scope %s produced no issuer key to evaluate", scope)
-			}
-			decision, err := c.trustEvaluator.Evaluate(ctx, &trust.EvaluationRequest{
-				SubjectID:      vc20Result.Issuer,
-				KeyType:        trust.KeyTypeJWK,
-				Key:            vc20Result.IssuerKey,
-				Role:           trust.RoleCredentialIssuer,
-				CredentialType: scope,
-			})
-			if err != nil {
-				c.log.Error(err, "W3C issuer trust evaluation failed", "scope", scope, "issuer", vc20Result.Issuer)
-				return nil, fmt.Errorf("W3C issuer trust evaluation failed for scope %s: %w", scope, err)
-			}
-			if !decision.Trusted {
-				c.log.Warn("W3C issuer not trusted", "scope", scope,
-					"issuer", vc20Result.Issuer, "reason", decision.Reason)
-				return nil, fmt.Errorf("W3C issuer not trusted for scope %s: %s", scope, decision.Reason)
-			}
-
-			// The type constraint the request carried, enforced on what came
-			// back. Without this the wallet chooses which credential answers
-			// the scope and meta.type_values is decoration.
-			// Fail closed. Skipping the constraint because the query could
-			// not be recovered would let any valid W3C credential answer the
-			// scope, which is the failure this check exists to prevent.
-			if !haveQuery {
-				c.log.Error(nil, "cannot recover the query this scope was requested under", "scope", scope)
-				return nil, fmt.Errorf("cannot verify the constraint for scope %s: the request it was made under is no longer available", scope)
-			}
-			// Validate the query before trusting it as a constraint. Only
-			// UIInteraction validates the DCQL it is handed; a template-built
-			// query reaches here unchecked, and a length test is not enough -
-			// [[]] and [[VerifiableCredential]] both have length but match
-			// every W3C credential. ValidateCredentialQuery already encodes
-			// what counts as narrowing, so use it rather than restate it, and
-			// pick up anything added to it later for free.
-			if err := openid4vp.ValidateCredentialQuery(requested); err != nil {
-				c.log.Error(err, "the query this scope was requested under does not constrain it", "scope", scope)
-				return nil, fmt.Errorf("the query for scope %s cannot constrain a credential: %w", scope, err)
-			}
-			if !openid4vp.MatchTypeValues(vc20Result.TypeIRIs, requested.Meta.TypeValues) {
-				c.log.Error(nil, "returned W3C credential does not carry the requested types",
-					"scope", scope, "got", vc20Result.TypeIRIs, "want", requested.Meta.TypeValues)
-				return nil, fmt.Errorf("the credential returned for scope %s does not carry the requested types", scope)
-			}
-
-			c.log.Debug("W3C VC verified successfully", "scope", scope,
-				"issuer", vc20Result.Issuer, "cryptosuite", vc20Result.Cryptosuite,
-				"selective_disclosure", vc20Result.IsSelectiveDisclosure)
-
-			// The whole credential map, so a configured validation can address
-			// credentialSubject.* the way the document is actually shaped;
-			// display flattens the subject alone, which is the user-facing part.
-			scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
-				Scope:      scope,
-				Credential: vc20Result.Claims,
-				Claims:     credentialToDisclosers(vc20Result.CredentialSubject),
-			})
-
-		default:
-			c.log.Error(nil, "Unknown credential format", "scope", scope, "format", format)
-			return nil, fmt.Errorf("unknown credential format for scope %s", scope)
-		}
-	}
-
-	// Apply claim validations if configured (e.g., age_over checks)
-	if len(authCtx.Validations) > 0 {
-		for _, scope := range authCtx.Scopes {
-			scopeValidations := authCtx.Validations[scope]
-			if len(scopeValidations) == 0 {
-				continue
-			}
-			entries := scopeCredentials[scope]
-			if len(entries) == 0 {
-				c.log.Error(nil, "validations configured but no credentials extracted", "scope", scope)
-				return nil, fmt.Errorf("validations configured for scope %s but no credentials were extracted", scope)
-			}
-			for _, cc := range entries {
-				// Validate against the verified credential claims (only disclosures
-				// referenced by _sd are included), not raw disclosures which may
-				// contain unbound/decoy entries.
-				if err := openid4vp.ValidateClaims(cc.Credential, scopeValidations); err != nil {
-					c.log.Error(err, "claim validation failed", "scope", scope)
-					return nil, fmt.Errorf("claim validation failed for scope %s: %w", scope, err)
-				}
-			}
-		}
-	}
-
-	// Revocation status verification (ARF 3.0 §6.6.3.7)
-	if c.revocationRegistry != nil && c.cfg.Verifier.Revocation != nil && c.cfg.Verifier.Revocation.Enabled {
-		skipScopes := c.cfg.Verifier.Revocation.SkipScopes
-		for _, scope := range authCtx.Scopes {
-			if slices.Contains(skipScopes, scope) {
-				c.log.Debug("Skipping revocation check for exempt scope", "scope", scope)
-				continue
-			}
-			for _, cc := range scopeCredentials[scope] {
-				result, err := c.revocationRegistry.Validate(ctx, cc.Credential)
-				if err != nil {
-					// Transient error (network, malformed token) — fail_open controls behavior
-					if model.BoolVal(c.cfg.Verifier.Revocation.FailOpen, true) {
-						c.log.Info("Revocation check failed (fail-open: allowing)", "scope", scope, "err", err)
-					} else {
-						c.log.Error(err, "revocation check failed", "scope", scope)
-						return nil, fmt.Errorf("revocation check failed for scope %s: %w", scope, err)
-					}
-				} else if result != nil && result.Status != revocation.StatusValid {
-					// Authoritative revocation/suspension — always reject regardless of fail_open
-					c.log.Error(nil, "credential has been revoked or suspended", "scope", scope, "status", result.Status.String(), "uri", result.URI, "index", result.Index)
-					return nil, fmt.Errorf("credential for scope %s has been %s", scope, result.Status.String())
-				}
-			}
-		}
-	}
-
-	// Combined presentation binding verification (ARF 3.0 §6.6.3.10)
-	if len(authCtx.Scopes) > 1 && c.cfg.Verifier.CombinedPresentation != nil && c.cfg.Verifier.CombinedPresentation.Enabled {
-		bindingCredentials := make([]openid4vp.VerifiedCredentialBinding, 0, len(authCtx.Scopes))
-		for _, scope := range authCtx.Scopes {
-			for _, cc := range scopeCredentials[scope] {
-				tp, err := openid4vp.ExtractHolderKeyThumbprint(cc.Credential)
-				if err != nil {
-					c.log.Error(err, "failed to extract holder key thumbprint", "scope", scope)
-					return nil, fmt.Errorf("failed to extract holder key for scope %s: %w", scope, err)
-				}
-				bindingCredentials = append(bindingCredentials, openid4vp.VerifiedCredentialBinding{
-					Scope:               scope,
-					HolderKeyThumbprint: tp,
-					Claims:              cc.Credential,
-				})
-			}
-		}
-
-		verifier := &openid4vp.CombinedBindingVerifier{Config: *c.cfg.Verifier.CombinedPresentation}
-		bindingResult, err := verifier.Verify(bindingCredentials)
-		if err != nil {
-			c.log.Error(err, "combined presentation binding verification error")
-			return nil, fmt.Errorf("combined presentation binding verification failed: %w", err)
-		}
-		if bindingResult != nil {
-			c.log.Debug("Combined presentation binding result",
-				"bound", bindingResult.Bound,
-				"valid", bindingResult.Valid(),
-				"confidence", bindingResult.HighestConfidence,
-				"results", bindingResult.Results,
-			)
-			if !bindingResult.Valid() {
-				switch c.cfg.Verifier.CombinedPresentation.Enforcement {
-				case openid4vp.BindingEnforcementEnforce:
-					c.log.Error(bindingResult.Err(), "combined presentation binding verification failed")
-					return nil, fmt.Errorf("combined presentation binding verification failed: credentials not bound to same holder")
-				case openid4vp.BindingEnforcementWarn:
-					c.log.Info("combined presentation binding issues detected (warn mode)", "confidence", bindingResult.HighestConfidence, "err", bindingResult.Err())
-				}
-			}
-		}
-	}
-
-	// Every transaction_data entry must have been committed to by a credential
-	// that answered a query it references. An entry whose credential was not
-	// presented (an optional query the wallet skipped) has not been authorized.
-	if len(authCtx.TransactionData) > 0 {
-		uncovered, err := openid4vp.UncoveredTransactionData(authCtx.TransactionData, answeredTransactionQueries)
-		if err != nil || len(uncovered) > 0 {
-			c.log.Error(err, "transaction_data not covered by any presented credential", "uncovered", len(uncovered))
-			return nil, invalidTransactionData("transaction_data not authorized by any presented credential")
-		}
+	// One pipeline, shared with ProcessDirectPost. See verifyPresentedScopes.
+	scopeCredentials, _, presentedJTIs, err := c.verifyPresentedScopes(ctx, authCtx, vpResponse, req.DCAPI)
+	if err != nil {
+		return nil, err
 	}
 
 	// Record the jti values last, after every check has passed: claiming one
@@ -1707,4 +996,746 @@ func claimKeys(m map[string]any) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// verifyPresentedScopes verifies every credential a wallet returned against
+// the session that asked for it, and returns the verified credentials per
+// scope together with the jti values the caller must claim.
+//
+// This is the ONE verification pipeline. Both direct-post entry points go
+// through it: the UI flow (VerificationDirectPost) and the OIDC login flow
+// (ProcessDirectPost). The OIDC flow used to map claims straight out of the
+// raw vp_token, which checked no signature, no issuer trust, no device
+// binding and no nonce for any format but W3C - a forged credential logged
+// in. A new entry point MUST call this rather than grow a second path.
+//
+// It performs no I/O of its own beyond the verification it delegates, and
+// writes nothing back to authCtx: the caller owns persistence, the response
+// code and the jti claim, because those differ between the two flows.
+func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.AuthorizationContext, vpResponse openid4vp.VPResponse, dcapi bool) (map[string][]sdjwtvc.CredentialCache, map[string]CredentialFormat, []string, error) {
+	// Process all VP tokens for the requested scopes
+	// Only the scopes a credential query actually stands for. authCtx.Scopes is
+	// the raw OIDC scope list, which carries "openid" (always, per OIDC Core)
+	// and whatever else the RP asked for - the shipped eudi_pid_basic template
+	// is selected by "pid profile". Requiring a VP token for those meant any
+	// request naming more than one scope failed here, since no wallet returns a
+	// credential for "profile".
+	// A session created before ScopeQueryIDs existed has a cached DCQLQuery and
+	// no mapping, so a template-built query's response would not resolve. The
+	// mapping is a pure function of the request, so rebuild it rather than fail
+	// a presentation the user has already completed mid rolling deploy.
+	//
+	// Held locally, never written back: MemoryStore.Get returns the cached
+	// *AuthorizationContext itself, so assigning here would mutate an object
+	// concurrent direct-post requests are reading.
+	scopeQueryIDs := authCtx.ScopeQueryIDs
+	if scopeQueryIDs == nil && authCtx.DCQLQuery != nil {
+		if rebuilt := c.ScopeQueryIDs(ctx, authCtx.DCQLQuery, authCtx.Scopes); len(rebuilt) > 0 {
+			c.log.Info("rebuilt the scope-to-query mapping for a session that predates it", "scopes", authCtx.Scopes)
+			scopeQueryIDs = rebuilt
+		}
+	}
+
+	// A query that asked for nothing cannot be satisfied by anything.
+	if authCtx.DCQLQuery != nil && len(authCtx.DCQLQuery.Credentials) == 0 {
+		c.log.Error(nil, "DCQL query requests no credentials", "scopes", authCtx.Scopes)
+		return nil, nil, nil, fmt.Errorf("DCQL query requests no credentials")
+	}
+	// Unconditional: with no credential scope the loop below runs zero times
+	// and caches a successful presentation having validated no VP token. The
+	// check used to fire only when the query had credentials, so a query with
+	// none skipped it.
+	credentialScopes := c.credentialScopes(authCtx, scopeQueryIDs)
+	if len(credentialScopes) == 0 {
+		c.log.Error(nil, "no requested scope corresponds to a requested credential", "scopes", authCtx.Scopes)
+		return nil, nil, nil, fmt.Errorf("no requested scope corresponds to a requested credential")
+	}
+	// Two scopes must not resolve to one vp_token key. resolveScopeQueries
+	// refuses to build such a mapping, but a session cached before it existed
+	// reaches here with only its persisted pairs - and a scope that IS a query
+	// id resolves to itself, so it can collide with another scope mapped onto
+	// it. Both would then read the same credential and validate it twice,
+	// under each scope's rules.
+	claimedBy := make(map[string]string, len(credentialScopes))
+	for _, scope := range credentialScopes {
+		key := queryIDForScopeIn(scopeQueryIDs, scope)
+		if owner, taken := claimedBy[key]; taken {
+			c.log.Error(nil, "two scopes resolve to the same DCQL query id", "query_id", key, "scopes", []string{owner, scope})
+			return nil, nil, nil, fmt.Errorf("scopes %q and %q both resolve to DCQL query id %q; the response cannot be attributed", owner, scope, key)
+		}
+		claimedBy[key] = scope
+	}
+
+	defaultAllowed := c.defaultTokenAllowed(authCtx, scopeQueryIDs, credentialScopes)
+
+	scopeCredentials := make(map[string][]sdjwtvc.CredentialCache, len(credentialScopes))
+	// The format this pipeline actually VERIFIED each scope under. A
+	// caller mapping claims out of the result has to know the shape it
+	// verified (an mdoc's claims are namespace-qualified, an SD-JWT's are
+	// nested), and re-deriving that from the claims map would be a guess.
+	scopeFormats := make(map[string]CredentialFormat, len(credentialScopes))
+	var answeredTransactionQueries, presentedJTIs []string
+
+	for _, scope := range credentialScopes {
+		// circuit_zk first, and out of the format switch below.
+		//
+		// Every other format's presentation is a STRING, and
+		// vpTokensForScope takes it as one; a circuit_zk presentation
+		// is an object whose validation needs the raw bytes, because
+		// a repeated member or handle cannot be seen after decoding.
+		// Routing it through the string path would re-encode it, and
+		// re-encoded bytes are exactly the ones a duplicate check can
+		// no longer see.
+		//
+		// Selected by the REQUEST - the DCQL credential query's own
+		// format - and never by anything in the response.
+		//
+		// requestedQueryExact, NOT requestedQuery: the latter falls
+		// back to the sole credential query when a scope maps to
+		// none, which is right for a legacy session whose mapping was
+		// lost but wrong as a routing decision. An unclaimed scope
+		// would inherit another query's format, take this path, and
+		// have that query's presentation cached under its own name -
+		// the attribution check in vpTokensForScope, which is what
+		// refuses exactly that, never runs on this path.
+		//
+		// A scope no credential query names belongs in the loop
+		// below, where it fails.
+		if query, known := c.requestedQueryExact(authCtx, scopeQueryIDs, scope); known && openid4vp.IsZkpReqFormat(query.Format) {
+			responseURI, err := c.zkResponseURI(authCtx, scope)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			credentials, err := c.verifyCircuitZkScope(ctx, authCtx, vpResponse, scope, query, dcapi, responseURI)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			scopeFormats[scope] = FormatMDocZK
+			scopeCredentials[scope] = append(scopeCredentials[scope], credentials...)
+			continue
+		}
+
+		vpTokens, err := c.vpTokensForScope(authCtx, scopeQueryIDs, defaultAllowed, vpResponse, scope)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if len(vpTokens) > 1 {
+			c.log.Info("multiple VP tokens received for scope, using first", "scope", scope, "count", len(vpTokens))
+		}
+		vpToken := vpTokens[0]
+
+		responseParams := &openid4vp.ResponseParameters{}
+		responseParams.State = vpResponse.State
+		responseParams.VPToken = vpToken
+
+		// Detect credential format and process accordingly
+		format := detectCredentialFormat(vpToken)
+		c.log.Debug("Detected credential format", "scope", scope, "format", format)
+		scopeFormats[scope] = format
+
+		// The wallet does not get to choose which format answers a scope.
+		// Detection reads the token; the request said what was asked for.
+		// The wallet does not get to choose which format answers a scope.
+		// Detection reads the token; the request said what was asked for.
+		//
+		// The wallet does not get to choose which format answers a scope.
+		// Detection reads the token; the request said what was asked for.
+		//
+		// Conditional, and the condition now means something narrower than
+		// it used to. requestedQuery could not resolve a multi-credential
+		// template whose query ids differ from the scope - which is most of
+		// the shipped ones - so every such response took the log-and-continue
+		// path and was never checked. It consults the session's
+		// scope-to-query mapping now, so those resolve.
+		//
+		// What is left unresolvable is a session whose DCQL query is not
+		// available here at all: the persisted one comes back nil from Mongo
+		// and the request-object cache is per-process unless
+		// common.ha.enable is on, so a response landing on a replica that
+		// never saw the request is an ordinary deployment shape rather than
+		// an attack, and nothing downstream could check a constraint for it
+		// either. Refusing that is a deployment decision (it would require HA
+		// caching), not one to take inside a format check.
+		//
+		// A scope the request does NOT ask for never reaches here:
+		// vpTokensForScope refuses it above, because its key names no
+		// credential query. So this is not the gap it looks like.
+		if requested, ok := c.requestedQuery(authCtx, scopeQueryIDs, scope); ok {
+			if !formatMatchesRequest(format, requested.Format) {
+				c.log.Error(nil, "returned credential format does not answer the request",
+					"scope", scope, "detected", format, "requested", requested.Format)
+				return nil, nil, nil, fmt.Errorf("scope %s was requested as %q but the response is %q", scope, requested.Format, format)
+			}
+		} else {
+			c.log.Warn("cannot check the returned format against the request: this session's DCQL query is not available on this replica",
+				"scope", scope, "detected", format)
+		}
+
+		// ResponseParameters.Validate parses the token as an SD-JWT, so it can
+		// only speak for that format - it rejected a perfectly good mdoc or
+		// JSON-LD token as "invalid JWT format". Each format's own branch
+		// below validates it properly; this stays as the SD-JWT shape check
+		// it always was.
+		if format == FormatSDJWT {
+			if err := responseParams.Validate(); err != nil {
+				c.log.Error(err, "response parameters validation failed", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("invalid response for scope %s: %w", scope, err)
+			}
+		}
+
+		// transaction_data: the entries bound to this credential query must be
+		// answered by an SD-JWT VC (EC TS12 v1.0.1 covers nothing else, and
+		// OpenID4VP's transaction_data_hashes is defined only for it here).
+		// Any other format could not have committed to the transaction, so
+		// it is refused rather than accepted without the check.
+		scopeQueryID := queryIDForScopeIn(scopeQueryIDs, scope)
+		if len(authCtx.TransactionData) > 0 {
+			bound, err := openid4vp.TransactionDataForCredential(authCtx.TransactionData, scopeQueryID)
+			if err != nil {
+				c.log.Error(err, "session transaction_data is unreadable", "scope", scope)
+				return nil, nil, nil, invalidTransactionData("session transaction_data is unreadable")
+			}
+			if len(bound) > 0 {
+				if format != FormatSDJWT {
+					c.log.Error(nil, "transaction_data answered by a format that cannot carry it", "scope", scope, "format", format)
+					return nil, nil, nil, invalidTransactionData("transaction_data requires an SD-JWT VC presentation for %q", scopeQueryID)
+				}
+				answeredTransactionQueries = append(answeredTransactionQueries, scopeQueryID)
+			}
+		}
+
+		switch format {
+		case FormatSDJWT:
+			// SD-JWT: Use VPTokenValidator for format validation, then evaluateIssuerTrust for sig+trust
+			validator := &openid4vp.VPTokenValidator{
+				Nonce:           authCtx.Nonce,
+				ClientID:        authCtx.ClientID,
+				ValidateFormat:  false, // We do real signature verification in evaluateIssuerTrust
+				CheckRevocation: false,
+			}
+			if len(authCtx.TransactionData) > 0 {
+				validator.TransactionData = authCtx.TransactionData
+				validator.CredentialQueryID = scopeQueryID
+				validator.ResponseModes = authCtx.TransactionDataResponseModes
+			}
+
+			if err := validator.Validate(responseParams.VPToken); err != nil {
+				c.log.Error(err, "VP Token validation failed", "scope", scope)
+				if txErr, ok := errors.AsType[*openid4vp.ErrorResponse](err); ok && txErr.ErrorCode == openid4vp.ErrorInvalidTransactionData {
+					refusal := invalidTransactionData("%s", txErr.ErrorDescription)
+					refusal.Cause = err
+					return nil, nil, nil, refusal
+				}
+				return nil, nil, nil, fmt.Errorf("VP Token validation failed for scope %s: %w", scope, err)
+			}
+
+			c.log.Debug("VP Token format validated successfully", "scope", scope)
+
+			// Evaluate trust (includes signature verification) via JWTTrustVerifier
+			if err := c.jwtTrustVerifier.EvaluateIssuerTrust(ctx, responseParams.VPToken, scope); err != nil {
+				c.log.Error(err, "issuer trust evaluation failed", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("issuer trust evaluation failed for scope %s: %w", scope, err)
+			}
+
+			// Parse SD-JWT credential
+			// Parse credential claims (recursively resolves nested _sd disclosures)
+			parsed, err := sdjwtvc.Token(responseParams.VPToken).Parse()
+			if err != nil {
+				c.log.Error(err, "failed to parse sd-jwt credential", "scope", scope)
+				return nil, nil, nil, err
+			}
+
+			// A credential that answers a transaction_data-bound query must be
+			// of the type that query names: the amr and other TS12 claims are
+			// the wallet's own words, and nothing else ties them to an SCA
+			// attestation. Trust evaluation does not enforce the requested vct.
+			if slices.Contains(answeredTransactionQueries, scopeQueryID) {
+				if err := c.checkBoundCredentialType(authCtx, scopeQueryIDs, scope, parsed.Claims); err != nil {
+					c.log.Error(err, "credential does not match the transaction_data-bound query", "scope", scope)
+					return nil, nil, nil, err
+				}
+			}
+
+			// Claimed only once the whole response has passed, below.
+			if validator.PresentedJTI != "" {
+				presentedJTIs = append(presentedJTIs, validator.PresentedJTI)
+			}
+
+			c.log.Debug("Parsed SD-JWT credential",
+				"scope", scope,
+				"disclosures_count", len(parsed.Disclosures),
+				"claims_keys", claimKeys(parsed.Claims),
+			)
+
+			// Build display claims from the resolved credential map.
+			// This ensures nested disclosures (place_of_birth, address, etc.)
+			// are shown with their resolved values rather than raw _sd hashes.
+			displayClaims := credentialToDisclosers(parsed.Claims)
+
+			// Add to per-scope credential cache
+			scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
+				Scope:      scope,
+				Credential: parsed.Claims,
+				Claims:     displayClaims,
+			})
+
+		case FormatMDoc:
+			// mDOC: Use MDocHandler which delegates to TrustEvaluator
+			if c.trustEvaluator == nil {
+				c.log.Error(nil, "TrustEvaluator required for mDOC verification", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("TrustEvaluator not configured for mDOC verification")
+			}
+
+			mdocHandler, err := mdoc.NewMDocHandler(
+				mdoc.WithMDocTrustEvaluator(c.trustEvaluator),
+			)
+			if err != nil {
+				c.log.Error(err, "failed to create mDOC handler", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("failed to create mDOC handler for scope %s: %w", scope, err)
+			}
+
+			mdocResult, err := mdocHandler.VerifyAndExtract(ctx, vpToken)
+			if err != nil {
+				c.log.Error(err, "mDOC verification failed", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("mDOC verification failed for scope %s: %w", scope, err)
+			}
+
+			c.log.Debug("mDOC verified successfully", "scope", scope, "doc_count", len(mdocResult.Documents))
+
+			// Convert mDOC claims to credential cache format
+			for docType, docClaims := range mdocResult.Documents {
+				// Reuse a single GetClaims() result for consistency
+				verifiedClaims := docClaims.GetClaims()
+				// Convert map claims to []Discloser format
+				disclosers := mapToDisclosers(verifiedClaims)
+				// Augment verified claims map for validation and caching
+				verifiedClaims["docType"] = docType
+				// Convert map[string]map[string]any to map[string]any so resolvePath can traverse it
+				nsMap := make(map[string]any, len(docClaims.Namespaces))
+				for ns, items := range docClaims.Namespaces {
+					nsMap[ns] = items
+				}
+				verifiedClaims["namespaces"] = nsMap
+				// Same shape as an SD-JWT status claim, so the revocation registry reads it unchanged.
+				statusClaim, err := mdocStatusClaim(docClaims.Status)
+				if err != nil {
+					c.log.Error(err, "invalid mDOC status reference", "scope", scope)
+					return nil, nil, nil, fmt.Errorf("invalid mDOC status reference for scope %s: %w", scope, err)
+				}
+				if statusClaim != nil {
+					// A data element called "status" would hide the signed MSO status from the revocation check.
+					if _, clash := verifiedClaims["status"]; clash {
+						return nil, nil, nil, fmt.Errorf("mDOC for scope %s carries a %q data element next to an MSO status", scope, "status")
+					}
+					verifiedClaims["status"] = statusClaim
+				}
+				scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
+					Scope:      scope,
+					Credential: verifiedClaims,
+					Claims:     disclosers,
+				})
+			}
+
+		case FormatMDocZK:
+			// ZK mDOC: zero-knowledge proof of possession (+ optional
+			// pairwise pseudonym) over an mdoc credential. Native proof
+			// verification (nativeVerifyZkProofWithPPID) is real when
+			// vc-verifier is built with the "zknative" Go build tag (see
+			// pkg/mdoc/zk_native_cgo.go); the default build returns a
+			// specific ErrNativeZkVerifyNotImplemented-derived error past
+			// the trust/matching checks below. See
+			// docs/ZK_PPID_VERIFICATION_PLAN.md.
+			if c.trustEvaluator == nil {
+				c.log.Error(nil, "TrustEvaluator required for ZK mDOC verification", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("TrustEvaluator not configured for ZK mDOC verification")
+			}
+
+			zkHandler, err := mdoc.NewZkHandler(mdoc.ZkVerifierConfig{
+				TrustEvaluator:   c.trustEvaluator,
+				ZkCircuitSources: c.cfg.Verifier.ZkCircuits.Sources,
+			})
+			if err != nil {
+				c.log.Error(err, "failed to create ZK mDOC handler", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("failed to create ZK mDOC handler for scope %s: %w", scope, err)
+			}
+
+			// Find this scope's CredentialQuery (by the "scope == query ID"
+			// convention this codebase's own DCQL builders use - see
+			// buildDCQLQueryFromConfig in client.go) to recover
+			// zk_system_type/ppid_context, and the requested claims in their
+			// original request order - see ZkPresentationContext.
+			// RequestedClaimIDs's doc comment for why order matters here.
+			// Best-effort: if no DCQL query was cached for this session (or
+			// none matches), RequestedZkSystems/RequestedClaimIDs are both
+			// empty and verification correctly fails (zk_system_type
+			// matching, then buildZkAttributes' own empty-order guard)
+			// rather than silently skipping either check.
+			var zkMeta openid4vp.MetaQuery
+			var requestedClaimIDs []string
+			// authCtx.DCQLQuery is the Mongo-persisted copy - confirmed live
+			// (via a temporary debug log, since removed) that it comes back
+			// nil here even for a session whose consent screen the wallet
+			// just correctly rendered from the SAME original DCQL query,
+			// meaning the query itself was never lost, only this particular
+			// round-trip through AuthContext's Mongo store. Fall back to
+			// RequestObjectCache (the HA-backed cache keyed by
+			// RequestObjectID; backed by Mongo when cfg.Common.HA.Enable is
+			// set, in-memory otherwise) - it holds the exact RequestObject
+			// that was signed and served to the wallet at
+			// /verification/request-object (see VerificationRequestObject),
+			// which necessarily carries the same DCQLQuery the wallet just
+			// demonstrably parsed correctly.
+			dcqlQuery := authCtx.DCQLQuery
+			if dcqlQuery == nil {
+				if requestObject, found := c.cacheService.RequestObject.Get(ctx, authCtx.RequestObjectID); found {
+					dcqlQuery = requestObject.DCQLQuery
+				}
+			}
+			if dcqlQuery != nil {
+				// By the scope's QUERY ID, not the scope: a template names its
+				// queries whatever its author chose, so matching on the scope
+				// found nothing for a template-built request and left zkMeta
+				// empty - the ZK verification then failed for want of a
+				// zk_system_type that was in the query all along.
+				queryID := queryIDForScopeIn(scopeQueryIDs, scope)
+				for _, cq := range dcqlQuery.Credentials {
+					if cq.ID == queryID && openid4vp.IsMdocZkFormat(cq.Format) {
+						zkMeta = cq.Meta
+						requestedClaimIDs = append(requestedClaimIDs, claimNames(cq.Claims)...)
+						break
+					}
+				}
+			}
+
+			// SessionTranscript for the OpenID4VP redirect flow. CONFIRMED
+			// LIVE as the exact cause of a real "InvalidSumcheckProof"
+			// rejection of a genuinely valid proof: this endpoint path MUST
+			// match the responseURI actually sent to the wallet as
+			// requestObject.ResponseURI (see UIInteraction/CreateRequestObject,
+			// which use "direct_post", not "oidc-direct_post" - the latter
+			// belongs to a wholly separate OIDC RP flow with its own
+			// session/state cache namespace, see _submitDCAPIResponse's
+			// identical distinction in presentation-definition.js). Any
+			// difference here changes handoverInfo's encoded bytes, which
+			// changes its SHA-256 digest, which changes the whole
+			// SessionTranscript the ZK proof's Fiat-Shamir transcript was
+			// built against - a wallet-side proof built over the real
+			// "direct_post" responseURI can never verify against a
+			// recomputed transcript using a different one, regardless of
+			// whether the underlying disclosed claims are correct.
+			responseURI, err := c.zkResponseURI(authCtx, scope)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			// BuildOID4VPSessionTranscript's own doc comment: the JWK
+			// thumbprint is nil "unless the request advertised an
+			// encryption key for the response". Every request that reaches
+			// this handler advertised one, so passing nil unconditionally
+			// contradicted the documented condition and silently left the ZK
+			// proof's Fiat-Shamir transcript unbound from the encryption key
+			// the wallet actually saw and included in its own transcript.
+			//
+			// The writer is UIInteraction: it sets EphemeralEncryptionKeyID
+			// for every session and caches the key under it, and both request
+			// objects it builds carry a ".jwt" response mode, so the key is
+			// advertised on both delivery channels.
+			//
+			// Not CreateRequestObject, which an earlier version of this
+			// comment cited as the proof - it attaches ClientMetadata.JWKS
+			// only when its response mode requires encryption, and
+			// OIDCRelyingPartyResponseMode can return plain direct_post. It
+			// also serves a different flow, which answers on
+			// oidc-direct_post and never arrives here, so it could not have
+			// established anything about this request either way. The guard
+			// below is still on the key ID rather than on the response mode,
+			// so a future caller that leaves it unset gets a nil thumbprint
+			// rather than a wrong one.
+			readerPubKeyThumbprint, err := c.readerKeyThumbprint(ctx, authCtx, scope)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			// The handover follows how the response arrived, because the two
+			// hash different things and a wallet only ever produced one of
+			// them (SUNET/vc#652, SUNET/vc#655). A request_uri response binds
+			// to the response URI and client_id; a DC API response binds to
+			// the calling origin instead.
+			//
+			// Both carry the reader-key thumbprint, for the reason given
+			// above: a dc_api.jwt response is always encrypted, so leaving it
+			// out of that branch would reintroduce exactly the unbinding the
+			// block above fixes.
+			var origin string
+			if dcapi {
+				origin, err = c.dcAPIOriginFor(authCtx)
+				if err != nil {
+					c.log.Error(err, "cannot determine the DC API origin for the session transcript", "scope", scope)
+					return nil, nil, nil, err
+				}
+			}
+			sessionTranscript, err := zkSessionTranscript(dcapi, origin, authCtx.ClientID, authCtx.Nonce, responseURI, readerPubKeyThumbprint)
+			if err != nil {
+				c.log.Error(err, "failed to build ZK session transcript", "scope", scope, "dc_api", dcapi)
+				return nil, nil, nil, fmt.Errorf("failed to build ZK session transcript for scope %s: %w", scope, err)
+			}
+			zkResult, err := zkHandler.VerifyAndExtract(ctx, vpToken, mdoc.ZkPresentationContext{
+				SessionID:          authCtx.SessionID,
+				ClientID:           authCtx.ClientID,
+				PPIDContext:        zkMeta.PPIDContext,
+				RequestedZkSystems: zkMeta.ZKSystemType,
+				RequestedClaimIDs:  requestedClaimIDs,
+				SessionTranscript:  sessionTranscript,
+			})
+			if err != nil {
+				c.log.Error(err, "ZK mDOC verification failed", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("ZK mDOC verification failed for scope %s: %w", scope, err)
+			}
+
+			c.log.Debug("ZK mDOC verified successfully", "scope", scope, "doc_count", len(zkResult.Documents))
+
+			for docType, docResult := range zkResult.Documents {
+				verifiedClaims := docResult.GetClaims()
+				disclosers := mapToDisclosers(verifiedClaims)
+				verifiedClaims["docType"] = docType
+				nsMap := make(map[string]any, len(docResult.Claims))
+				for ns, items := range docResult.Claims {
+					nsMap[ns] = items
+				}
+				verifiedClaims["namespaces"] = nsMap
+				scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
+					Scope:      scope,
+					Credential: verifiedClaims,
+					Claims:     disclosers,
+				})
+			}
+
+		case FormatVC20:
+			// W3C VC 2.0 Data Integrity. The cryptosuites, RDF canonicalization
+			// and JSON-LD handling live in openid4vp.VC20Handler; what the
+			// verifier supplies is key resolution, which is the same trust
+			// evaluator the other formats use - trust.KeyResolver and
+			// openid4vp.VC20KeyResolver declare the same method, and both
+			// configured evaluators implement it.
+			resolver, ok := c.trustEvaluator.(trust.KeyResolver)
+			if !ok {
+				c.log.Error(nil, "trust evaluator cannot resolve verification methods", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("W3C VC verification for scope %s needs a key-resolving trust evaluator", scope)
+			}
+
+			// The holder's key is a different question from the issuer's, and
+			// it is not the trust service's to answer. A did:key or did:jwk
+			// carries its key in the identifier, and no registry lists a
+			// holder, so putting the presentation proof's verification method
+			// to the PDP denies every presentation that carries one ("no
+			// registry returned positive match"). The OIDC path resolves it
+			// locally; this is the same exchange reached through a session,
+			// and it resolves it the same way. The issuer's key still always
+			// comes from the trust resolver.
+			vc20Opts := []openid4vp.VC20HandlerOption{
+				openid4vp.WithVC20KeyResolver(newIssuerKeyResolver(resolver)),
+				openid4vp.WithVC20HolderKeyResolver(newHolderKeyResolver(resolver)),
+			}
+
+			// Holder binding, when the request asked for it (the OpenID4VP
+			// default). The credential's issuer proof says it was issued; only
+			// a proof over the PRESENTATION, carrying this session's nonce and
+			// naming this verifier, says the holder is presenting it now.
+			requested, haveQuery := c.requestedQuery(authCtx, scopeQueryIDs, scope)
+			if !haveQuery || requested.RequiresCryptographicHolderBinding() {
+				vc20Opts = append(vc20Opts, openid4vp.WithVC20PresentationBinding(authCtx.Nonce, authCtx.ClientID))
+			}
+
+			vc20Handler, err := openid4vp.NewVC20Handler(vc20Opts...)
+			if err != nil {
+				c.log.Error(err, "failed to create W3C VC handler", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("failed to create W3C VC handler for scope %s: %w", scope, err)
+			}
+
+			vc20Result, err := vc20Handler.VerifyAndExtract(ctx, vpToken)
+			if err != nil {
+				c.log.Error(err, "W3C VC verification failed", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("W3C VC verification failed for scope %s: %w", scope, err)
+			}
+
+			// Resolving the issuer's key says who signed it, not whether we
+			// trust them. The SD-JWT and mdoc branches both put that decision
+			// to the evaluator, and a PDP configured to deny an issuer has to
+			// deny it here too.
+			//
+			// The key the signature was VERIFIED with, not a fresh resolution
+			// of the same verification method: a rotating or remote resolver
+			// can answer differently the second time, and then the key trusted
+			// is not the key that signed.
+			if vc20Result.IssuerKey == nil {
+				c.log.Error(nil, "W3C verification returned no issuer key to evaluate", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("W3C verification for scope %s produced no issuer key to evaluate", scope)
+			}
+			decision, err := c.trustEvaluator.Evaluate(ctx, &trust.EvaluationRequest{
+				SubjectID:      vc20Result.Issuer,
+				KeyType:        trust.KeyTypeJWK,
+				Key:            vc20Result.IssuerKey,
+				Role:           trust.RoleCredentialIssuer,
+				CredentialType: scope,
+			})
+			if err != nil {
+				c.log.Error(err, "W3C issuer trust evaluation failed", "scope", scope, "issuer", vc20Result.Issuer)
+				return nil, nil, nil, fmt.Errorf("W3C issuer trust evaluation failed for scope %s: %w", scope, err)
+			}
+			if !decision.Trusted {
+				c.log.Warn("W3C issuer not trusted", "scope", scope,
+					"issuer", vc20Result.Issuer, "reason", decision.Reason)
+				return nil, nil, nil, fmt.Errorf("W3C issuer not trusted for scope %s: %s", scope, decision.Reason)
+			}
+
+			// The type constraint the request carried, enforced on what came
+			// back. Without this the wallet chooses which credential answers
+			// the scope and meta.type_values is decoration.
+			// Fail closed. Skipping the constraint because the query could
+			// not be recovered would let any valid W3C credential answer the
+			// scope, which is the failure this check exists to prevent.
+			if !haveQuery {
+				c.log.Error(nil, "cannot recover the query this scope was requested under", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("cannot verify the constraint for scope %s: the request it was made under is no longer available", scope)
+			}
+			// Validate the query before trusting it as a constraint. Only
+			// UIInteraction validates the DCQL it is handed; a template-built
+			// query reaches here unchecked, and a length test is not enough -
+			// [[]] and [[VerifiableCredential]] both have length but match
+			// every W3C credential. ValidateCredentialQuery already encodes
+			// what counts as narrowing, so use it rather than restate it, and
+			// pick up anything added to it later for free.
+			if err := openid4vp.ValidateCredentialQuery(requested); err != nil {
+				c.log.Error(err, "the query this scope was requested under does not constrain it", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("the query for scope %s cannot constrain a credential: %w", scope, err)
+			}
+			if !openid4vp.MatchTypeValues(vc20Result.TypeIRIs, requested.Meta.TypeValues) {
+				c.log.Error(nil, "returned W3C credential does not carry the requested types",
+					"scope", scope, "got", vc20Result.TypeIRIs, "want", requested.Meta.TypeValues)
+				return nil, nil, nil, fmt.Errorf("the credential returned for scope %s does not carry the requested types", scope)
+			}
+
+			c.log.Debug("W3C VC verified successfully", "scope", scope,
+				"issuer", vc20Result.Issuer, "cryptosuite", vc20Result.Cryptosuite,
+				"selective_disclosure", vc20Result.IsSelectiveDisclosure)
+
+			// The whole credential map, so a configured validation can address
+			// credentialSubject.* the way the document is actually shaped;
+			// display flattens the subject alone, which is the user-facing part.
+			scopeCredentials[scope] = append(scopeCredentials[scope], sdjwtvc.CredentialCache{
+				Scope:      scope,
+				Credential: vc20Result.Claims,
+				Claims:     credentialToDisclosers(vc20Result.CredentialSubject),
+			})
+
+		default:
+			c.log.Error(nil, "Unknown credential format", "scope", scope, "format", format)
+			return nil, nil, nil, fmt.Errorf("unknown credential format for scope %s", scope)
+		}
+	}
+
+	// Apply claim validations if configured (e.g., age_over checks)
+	if len(authCtx.Validations) > 0 {
+		for _, scope := range authCtx.Scopes {
+			scopeValidations := authCtx.Validations[scope]
+			if len(scopeValidations) == 0 {
+				continue
+			}
+			entries := scopeCredentials[scope]
+			if len(entries) == 0 {
+				c.log.Error(nil, "validations configured but no credentials extracted", "scope", scope)
+				return nil, nil, nil, fmt.Errorf("validations configured for scope %s but no credentials were extracted", scope)
+			}
+			for _, cc := range entries {
+				// Validate against the verified credential claims (only disclosures
+				// referenced by _sd are included), not raw disclosures which may
+				// contain unbound/decoy entries.
+				if err := openid4vp.ValidateClaims(cc.Credential, scopeValidations); err != nil {
+					c.log.Error(err, "claim validation failed", "scope", scope)
+					return nil, nil, nil, fmt.Errorf("claim validation failed for scope %s: %w", scope, err)
+				}
+			}
+		}
+	}
+
+	// Revocation status verification (ARF 3.0 §6.6.3.7)
+	if c.revocationRegistry != nil && c.cfg.Verifier.Revocation != nil && c.cfg.Verifier.Revocation.Enabled {
+		skipScopes := c.cfg.Verifier.Revocation.SkipScopes
+		for _, scope := range authCtx.Scopes {
+			if slices.Contains(skipScopes, scope) {
+				c.log.Debug("Skipping revocation check for exempt scope", "scope", scope)
+				continue
+			}
+			for _, cc := range scopeCredentials[scope] {
+				result, err := c.revocationRegistry.Validate(ctx, cc.Credential)
+				if err != nil {
+					// Transient error (network, malformed token) — fail_open controls behavior
+					if model.BoolVal(c.cfg.Verifier.Revocation.FailOpen, true) {
+						c.log.Info("Revocation check failed (fail-open: allowing)", "scope", scope, "err", err)
+					} else {
+						c.log.Error(err, "revocation check failed", "scope", scope)
+						return nil, nil, nil, fmt.Errorf("revocation check failed for scope %s: %w", scope, err)
+					}
+				} else if result != nil && result.Status != revocation.StatusValid {
+					// Authoritative revocation/suspension — always reject regardless of fail_open
+					c.log.Error(nil, "credential has been revoked or suspended", "scope", scope, "status", result.Status.String(), "uri", result.URI, "index", result.Index)
+					return nil, nil, nil, fmt.Errorf("credential for scope %s has been %s", scope, result.Status.String())
+				}
+			}
+		}
+	}
+
+	// Combined presentation binding verification (ARF 3.0 §6.6.3.10)
+	if len(authCtx.Scopes) > 1 && c.cfg.Verifier.CombinedPresentation != nil && c.cfg.Verifier.CombinedPresentation.Enabled {
+		bindingCredentials := make([]openid4vp.VerifiedCredentialBinding, 0, len(authCtx.Scopes))
+		for _, scope := range authCtx.Scopes {
+			for _, cc := range scopeCredentials[scope] {
+				tp, err := openid4vp.ExtractHolderKeyThumbprint(cc.Credential)
+				if err != nil {
+					c.log.Error(err, "failed to extract holder key thumbprint", "scope", scope)
+					return nil, nil, nil, fmt.Errorf("failed to extract holder key for scope %s: %w", scope, err)
+				}
+				bindingCredentials = append(bindingCredentials, openid4vp.VerifiedCredentialBinding{
+					Scope:               scope,
+					HolderKeyThumbprint: tp,
+					Claims:              cc.Credential,
+				})
+			}
+		}
+
+		verifier := &openid4vp.CombinedBindingVerifier{Config: *c.cfg.Verifier.CombinedPresentation}
+		bindingResult, err := verifier.Verify(bindingCredentials)
+		if err != nil {
+			c.log.Error(err, "combined presentation binding verification error")
+			return nil, nil, nil, fmt.Errorf("combined presentation binding verification failed: %w", err)
+		}
+		if bindingResult != nil {
+			c.log.Debug("Combined presentation binding result",
+				"bound", bindingResult.Bound,
+				"valid", bindingResult.Valid(),
+				"confidence", bindingResult.HighestConfidence,
+				"results", bindingResult.Results,
+			)
+			if !bindingResult.Valid() {
+				switch c.cfg.Verifier.CombinedPresentation.Enforcement {
+				case openid4vp.BindingEnforcementEnforce:
+					c.log.Error(bindingResult.Err(), "combined presentation binding verification failed")
+					return nil, nil, nil, fmt.Errorf("combined presentation binding verification failed: credentials not bound to same holder")
+				case openid4vp.BindingEnforcementWarn:
+					c.log.Info("combined presentation binding issues detected (warn mode)", "confidence", bindingResult.HighestConfidence, "err", bindingResult.Err())
+				}
+			}
+		}
+	}
+
+	// Every transaction_data entry must have been committed to by a credential
+	// that answered a query it references. An entry whose credential was not
+	// presented (an optional query the wallet skipped) has not been authorized.
+	if len(authCtx.TransactionData) > 0 {
+		uncovered, err := openid4vp.UncoveredTransactionData(authCtx.TransactionData, answeredTransactionQueries)
+		if err != nil || len(uncovered) > 0 {
+			c.log.Error(err, "transaction_data not covered by any presented credential", "uncovered", len(uncovered))
+			return nil, nil, nil, invalidTransactionData("transaction_data not authorized by any presented credential")
+		}
+	}
+
+	return scopeCredentials, scopeFormats, presentedJTIs, nil
 }

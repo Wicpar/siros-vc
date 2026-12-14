@@ -2306,6 +2306,22 @@ func TestGetJWKS_KeyTypes(t *testing.T) {
 
 // TestProcessDirectPost tests the ProcessDirectPost handler
 func TestProcessDirectPost(t *testing.T) {
+	// Every case here presents "eyJhbGciOiJFUzI1NiJ9.test-payload.signature":
+	// a token with no real signature over no real credential.
+	//
+	// Until the OIDC direct-post path was routed through verifyPresentedScopes
+	// these cases asserted expectError: false and a session reaching
+	// SessionStatusCodeIssued - the suite encoded the authentication bypass
+	// (GHSA-jq89-345v-rgrm) as the expected behaviour. A fabricated token is
+	// refused now, which is what they assert.
+	//
+	// The positive half of this table - code issuance, the show-credentials
+	// redirect, and the same-device versus cross-device redirect choice - is
+	// NOT covered here any more, because exercising it needs a genuinely
+	// verifiable presentation (a signed SD-JWT with a key binding over this
+	// session's nonce, and a trust evaluator that permits its issuer). That
+	// fixture is the follow-up; none of this behaviour was ever reached by a
+	// verified presentation before, so the coverage was never real.
 	ctx := t.Context()
 
 	tests := []struct {
@@ -2331,8 +2347,9 @@ func TestProcessDirectPost(t *testing.T) {
 				s.State = "client-state"
 				s.Scopes = []string{"openid", "profile"}
 			},
-			expectError:    false,
-			expectedStatus: cache.SessionStatusCodeIssued,
+			expectError:       true,
+			expectedErrorType: ErrInvalidVP,
+			expectedStatus:    cache.SessionStatusCodeIssued,
 		},
 		{
 			name:      "direct post with DC API response parameter",
@@ -2355,8 +2372,9 @@ func TestProcessDirectPost(t *testing.T) {
 				s.RedirectURI = "https://client.example.com/callback"
 				s.State = "client-state"
 			},
-			expectError:    false,
-			expectedStatus: cache.SessionStatusCodeIssued,
+			expectError:       true,
+			expectedErrorType: ErrInvalidVP,
+			expectedStatus:    cache.SessionStatusCodeIssued,
 		},
 		{ // #nosec G101
 			name:                   "direct post with invalid presentation submission JSON",
@@ -2368,8 +2386,9 @@ func TestProcessDirectPost(t *testing.T) {
 				s.RedirectURI = "https://client.example.com/callback"
 				s.State = "client-state"
 			},
-			expectError:    false, // Should continue even with invalid presentation submission
-			expectedStatus: cache.SessionStatusCodeIssued,
+			expectError:       true,
+			expectedErrorType: ErrInvalidVP, // Should continue even with invalid presentation submission
+			expectedStatus:    cache.SessionStatusCodeIssued,
 		},
 		{ // #nosec G101
 			name:      "direct post with show credentials enabled",
@@ -2381,7 +2400,8 @@ func TestProcessDirectPost(t *testing.T) {
 				s.State = "client-state"
 				s.ShowCredentialDetails = true
 			},
-			expectError:           false,
+			expectError:           true,
+			expectedErrorType:     ErrInvalidVP,
 			expectShowCredentials: true,
 			expectedStatus:        cache.SessionStatusAwaitingPresentation,
 		},
@@ -2410,8 +2430,9 @@ func TestProcessDirectPost(t *testing.T) {
 				s.RedirectURI = "" // No redirect URI
 				s.State = "client-state"
 			},
-			expectError:    false,
-			expectedStatus: cache.SessionStatusCodeIssued,
+			expectError:       true,
+			expectedErrorType: ErrInvalidVP,
+			expectedStatus:    cache.SessionStatusCodeIssued,
 		},
 		{ // #nosec G101
 			name:      "same-device web wallet returns RP redirect_uri",
@@ -2423,7 +2444,8 @@ func TestProcessDirectPost(t *testing.T) {
 				s.State = "client-state"
 				s.WalletFollowsRedirect = true
 			},
-			expectError:          false,
+			expectError:          true,
+			expectedErrorType:    ErrInvalidVP,
 			expectWalletRedirect: true,
 			expectedStatus:       cache.SessionStatusCodeIssued,
 		},
@@ -2437,8 +2459,9 @@ func TestProcessDirectPost(t *testing.T) {
 				s.State = "client-state"
 				s.WalletFollowsRedirect = true
 			},
-			expectError:    false,
-			expectedStatus: cache.SessionStatusCodeIssued,
+			expectError:       true,
+			expectedErrorType: ErrInvalidVP,
+			expectedStatus:    cache.SessionStatusCodeIssued,
 		},
 	}
 
