@@ -174,79 +174,6 @@ func TestGetRequestObject(t *testing.T) {
 	}
 }
 
-// TestHandleDirectPost tests the HandleDirectPost handler
-func TestHandleDirectPost(t *testing.T) {
-	ctx := t.Context()
-
-	tests := []struct {
-		name                   string
-		sessionID              string
-		vpToken                string
-		presentationSubmission any
-		authCtxSetup           func(*cache.AuthorizationContext)
-		expectError            bool
-	}{
-		{ // #nosec G101
-			name:                   "successful direct post",
-			sessionID:              "test-session-dp-1",
-			vpToken:                "eyJhbGciOiJFUzI1NiJ9.test.signature",
-			presentationSubmission: map[string]any{"id": "submission-1"},
-			authCtxSetup: func(s *cache.AuthorizationContext) {
-				s.Status = cache.SessionStatusPending
-			},
-			expectError: false,
-		},
-		{ // #nosec G101
-			name:                   "session not found",
-			sessionID:              "non-existent-session",
-			vpToken:                "eyJhbGciOiJFUzI1NiJ9.test.signature",
-			presentationSubmission: map[string]any{"id": "submission-1"},
-			authCtxSetup:           nil,
-			expectError:            true,
-		},
-		{ // #nosec G101
-			name:                   "direct post with scope",
-			sessionID:              "test-session-dp-2",
-			vpToken:                "eyJhbGciOiJFUzI1NiJ9.payload.signature",
-			presentationSubmission: nil,
-			authCtxSetup: func(s *cache.AuthorizationContext) {
-				s.Status = cache.SessionStatusPending
-				s.Scopes = []string{"openid", "profile"}
-			},
-			expectError: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			client, _ := CreateTestClientWithMock(t, nil)
-
-			// Setup session if needed
-			if tt.authCtxSetup != nil {
-				authCtx := createTestDBSession(tt.sessionID)
-				tt.authCtxSetup(authCtx)
-				err := client.cacheService.AuthContext.Create(ctx, authCtx)
-				require.NoError(t, err)
-			}
-
-			err := client.HandleDirectPost(ctx, tt.sessionID, tt.vpToken, tt.presentationSubmission)
-
-			if tt.expectError {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-
-				// Verify session was updated
-				authCtx, _ := client.cacheService.AuthContext.GetByID(ctx, tt.sessionID)
-				assert.NotNil(t, authCtx)
-				assert.Equal(t, tt.vpToken, authCtx.VPToken)
-				assert.Equal(t, cache.SessionStatusCodeIssued, authCtx.Status)
-				assert.NotEmpty(t, authCtx.Code)
-			}
-		})
-	}
-}
-
 // TestGetPollStatus tests the GetPollStatus handler
 func TestGetPollStatus(t *testing.T) {
 	ctx := t.Context()
@@ -336,54 +263,6 @@ func createTestDCQLForVP(t *testing.T) *openid4vp.DCQL {
 				},
 			},
 		},
-	}
-}
-
-// TestExtractAndMapClaimsEmpty tests the extractAndMapClaims helper with nil extractor
-func TestExtractAndMapClaimsEmpty(t *testing.T) {
-	ctx := t.Context()
-
-	tests := []struct {
-		name           string
-		vpToken        string
-		expectedClaims int
-		expectError    bool
-	}{
-		{
-			name:           "nil claims extractor returns empty claims",
-			vpToken:        "test.vp.token",
-			expectedClaims: 0,
-			expectError:    false,
-		},
-		{ // #nosec G101
-			name:           "nil claims extractor with valid token",
-			vpToken:        "eyJhbGciOiJFUzI1NiJ9.test-payload.signature",
-			expectedClaims: 0,
-			expectError:    false,
-		},
-		{ // #nosec G101
-			name:           "nil claims extractor with another token",
-			vpToken:        "eyJhbGciOiJFUzI1NiJ9.payload.sig",
-			expectedClaims: 0,
-			expectError:    false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			client, _ := CreateTestClientWithMock(t, nil)
-
-			// Test with nil claims extractor (which is the default for test client)
-			claims, err := client.extractAndMapClaims(ctx, tt.vpToken, "")
-
-			if tt.expectError {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.NotNil(t, claims)
-				assert.Len(t, claims, tt.expectedClaims)
-			}
-		})
 	}
 }
 

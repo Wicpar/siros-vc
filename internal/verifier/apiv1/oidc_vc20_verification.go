@@ -129,9 +129,15 @@ func (c *Client) sessionCouldAskForW3C(session *cache.AuthorizationContext) bool
 // refuseAResponseThisPathCannotCheck rejects a direct-post response whose
 // claims could not all be accounted for.
 //
-// Three refusals, all for the same reason: extractAndMapClaims runs straight
-// after this and merges EVERY token in the response into the session. What
-// this gate does not verify, nothing does.
+// Three refusals. They were written when the claims for this path came
+// straight out of the raw vp_token, so what this gate did not verify,
+// nothing did. That is no longer so: verifyPresentedScopes now runs after
+// it and verifies every format per scope.
+//
+// They are kept as defence in depth, not as the only gate - but refusal 2
+// is now stricter than it needs to be, since the non-W3C half of a mixed
+// response IS verified today. Narrowing it is a behaviour change and wants
+// its own test; it is not done here.
 //
 //  1. The request cannot be recovered. createDCQLQuery builds one for every
 //     session this flow creates, so a nil query means the persisted request
@@ -140,9 +146,9 @@ func (c *Client) sessionCouldAskForW3C(session *cache.AuthorizationContext) bool
 //     for, since no scope could then be found to check a format against.
 //
 //  2. The response mixes a W3C document with something else. Only the W3C
-//     half is verified here, so an SD-JWT or an mdoc riding alongside one
-//     has its claims merged unverified - and the presence of a verified
-//     credential is what makes that look safe.
+//     half is verified HERE; historically the rest was merged unverified,
+//     which is what this refusal was for. verifyPresentedScopes covers the
+//     rest now, so this is the refusal that has outlived its reason.
 //
 //  3. A scope asking for a W3C format was not answered with a W3C document.
 //     The format check on the other path runs per scope inside the dispatch

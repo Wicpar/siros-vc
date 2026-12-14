@@ -914,7 +914,8 @@ func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) 
 	// direct-post path uses, before a single claim is read.
 	//
 	// This flow used to map claims straight out of the raw vp_token through
-	// extractAndMapClaims, which is a PARSER: for every format but W3C it
+	// extractAndMapClaims (since deleted), which was a PARSER: for every
+	// format but W3C it
 	// checked no issuer signature, no issuer trust, no device binding and no
 	// nonce, and wrote the result to session.VerifiedClaims. A forged,
 	// untrusted mdoc logged in (GHSA-jq89-345v-rgrm). Claims on this path

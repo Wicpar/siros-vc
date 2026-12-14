@@ -9,11 +9,7 @@ import (
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
-
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
 )
 
 // CreateRequestObject creates and signs an OpenID4VP request object
@@ -145,105 +141,6 @@ func (c *Client) GetRequestObject(ctx context.Context, sessionID string) (*openi
 	}
 
 	return val, nil
-}
-
-// HandleDirectPost processes the OpenID4VP direct_post response from a wallet
-func (c *Client) HandleDirectPost(ctx context.Context, sessionID string, vpToken string, presentationSubmission any) error {
-	start := time.Now()
-	ctx, span := c.tracer.Start(ctx, "apiv1:handle_direct_post")
-	defer span.End()
-
-	// Get the session
-	authCtx, err := c.cacheService.AuthContext.GetByID(ctx, sessionID)
-	if err != nil {
-		c.log.Error(err, "Failed to get session")
-		return ErrServerError
-	}
-	if authCtx == nil {
-		c.log.Info("Session not found", "session_id", sessionID)
-		return ErrInvalidRequest
-	}
-
-	// Update session with VP token and presentation submission
-	authCtx.VPToken = vpToken
-	authCtx.PresentationSubmission = presentationSubmission
-
-	// A W3C document is REFUSED here, rather than verified.
-	//
-	// This handler stores the extracted claims and issues an authorization
-	// code without checking a signature anywhere, for any format. That is a
-	// pre-existing gap and a wide one, but making JSON-LD readable by
-	// extractAndMapClaims added a new way through it: an unsigned
-	// credential's credentialSubject would be mapped straight into the
-	// session.
-	//
-	// Refused rather than gated on verifyVC20ForOIDC, because that guard
-	// carries this repository's OIDC-flow assumptions - it binds to
-	// session.RequestObjectNonce, which only GetOIDCRequestObject sets, and
-	// it refuses a response mixing W3C with anything else because nothing
-	// on that path verifies the rest. Neither is true of a handler that
-	// verifies nothing at all, so applying it here would reject valid
-	// responses while still not checking a signature.
-	//
-	// The two endpoints that DO verify are the ones to use: /verification/
-	// direct_post (VerificationDirectPost, which dispatches per format) and
-	// /verification/oidc-direct_post (ProcessDirectPost). This function is
-	// registered on neither.
-	if w3c := openid4vp.W3CDocumentsIn(vpToken); len(w3c) > 0 {
-		c.log.Error(nil, "refusing a W3C credential on the unverified direct-post path", "session_id", sessionID)
-		authCtx.Status = "error"
-		if err := c.cacheService.AuthContext.Update(ctx, authCtx); err != nil {
-			c.log.Error(err, "Failed to update session with error status")
-		}
-		if c.vpMetrics != nil {
-			c.vpMetrics.VerificationsFailed.Add(ctx, 1, metric.WithAttributes(
-				attribute.String("error_class", "w3c_unverified_path"),
-			))
-		}
-		return ErrInvalidVP
-	}
-
-	// Extract claims from VP token
-	claims, err := c.extractAndMapClaims(ctx, vpToken, "")
-	if err != nil {
-		c.log.Error(err, "Failed to extract claims from VP token")
-		authCtx.Status = "error"
-		if err := c.cacheService.AuthContext.Update(ctx, authCtx); err != nil {
-			c.log.Error(err, "Failed to update session with error status")
-		}
-		if c.vpMetrics != nil {
-			c.vpMetrics.VerificationsFailed.Add(ctx, 1, metric.WithAttributes(
-				attribute.String("error_class", "claims_extraction"),
-			))
-		}
-		return err
-	}
-
-	// Store verified claims
-	authCtx.VerifiedClaims = claims
-
-	// Generate authorization code
-	authCode, err := crypto.GenerateSecureToken(0, 32)
-	if err != nil {
-		c.log.Error(err, "Failed to generate authorization code")
-		return err
-	}
-	authCtx.Code = authCode
-	authCtx.CodeExpiresAt = time.Now().Add(time.Duration(c.cfg.Verifier.Outbound.OIDCProvider.CodeDuration) * time.Second).Unix()
-	authCtx.Status = "code_issued"
-
-	// Update session
-	if err := c.cacheService.AuthContext.Update(ctx, authCtx); err != nil {
-		c.log.Error(err, "Failed to update session")
-		return ErrServerError
-	}
-
-	if c.vpMetrics != nil {
-		c.vpMetrics.PresentationsReceived.Add(ctx, 1)
-		c.vpMetrics.VerificationLatency.Record(ctx, time.Since(start).Seconds())
-	}
-
-	return nil
 }
 
 // GetPollStatus returns the current status of a session for polling
