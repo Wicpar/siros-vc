@@ -6,9 +6,9 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/auth_providers/oidcrp"
 	apigwcache "github.com/sirosfoundation/siros-vc/internal/apigw/cache"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

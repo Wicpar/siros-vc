@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sirosfoundation/siros-vc/pkg/base64url"
+	"github.com/sirosfoundation/siros-vc/internal/base64url"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 )
 

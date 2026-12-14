@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-gonic/gin"
 

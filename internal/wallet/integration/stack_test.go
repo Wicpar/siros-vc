@@ -36,13 +36,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/walletflow"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/internal/wallet/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/wallet/config"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/walletflow"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 
 	jwtv5 "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
-	"github.com/sirosfoundation/siros-vc/pkg/status"
+	"github.com/sirosfoundation/siros-vc/internal/status"
 	"github.com/sirosfoundation/siros-vc/pkg/vc20/credential"
 
 	"github.com/stretchr/testify/assert"

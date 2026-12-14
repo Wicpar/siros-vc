@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirosfoundation/siros-vc/internal/keyresolver"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/keyresolver"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/trust"
 )

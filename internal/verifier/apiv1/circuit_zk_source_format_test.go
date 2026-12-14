@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 
 	"github.com/stretchr/testify/assert"

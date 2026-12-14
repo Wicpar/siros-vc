@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/vc20/credential"
 	ecdsaSuite "github.com/sirosfoundation/siros-vc/pkg/vc20/crypto/ecdsa"

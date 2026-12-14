@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/db"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/trust"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"

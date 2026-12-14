@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 

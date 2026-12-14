@@ -1745,7 +1745,7 @@ func main() {
 	}
 
 	// Parse doc:constraint comments from validate.go
-	validatePath := filepath.Join(root, "pkg/helpers/validate.go")
+	validatePath := filepath.Join(root, "internal/helpers/validate.go")
 	if _, err := os.Stat(validatePath); err == nil {
 		parsed, err := parseDocConstraints(validatePath)
 		if err != nil {

@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-contrib/sessions/cookie"

@@ -11,13 +11,13 @@ The codebase makes outbound HTTP requests driven by untrusted input (credential 
 - `pkg/revocation/status_list.go` — fetches status list tokens from credential-supplied URIs
 - `pkg/trust/jwks_resolver.go` — JWKS discovery from credential `iss` claims
 - `pkg/mdoc/status.go` — status list fetching (mdoc path)
-- `pkg/oauth2client/client.go` — shared OAuth2 client-credentials HTTP client used by the external-API data sources (token endpoint + authenticated GETs); hardening this transport covers both callers below
+- `internal/oauth2client/client.go` — shared OAuth2 client-credentials HTTP client used by the external-API data sources (token endpoint + authenticated GETs); hardening this transport covers both callers below
 - `internal/apigw/data_sources/externalapi/eduapi.go` — 1EdTech Edu-API data source calls via `pkg/eduapi` / `pkg/oauth2client`
 - `internal/apigw/data_sources/externalapi/oeapi.go` — OEAPI (Open Education API v6.0) data source calls via `pkg/oeapi` / `pkg/oauth2client`
 - OIDC/SAML metadata fetching
 
 **Recommended implementation**:
-- Create `pkg/httphelpers/safe_transport.go` with a `NewSafeTransport()` that wraps `http.Transport`
+- Create `internal/httphelpers/safe_transport.go` with a `NewSafeTransport()` that wraps `http.Transport`
 - Use a custom `DialContext` that resolves DNS first, then rejects connections to:
   - `127.0.0.0/8`, `::1` (loopback)
   - `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` (RFC 1918 private)

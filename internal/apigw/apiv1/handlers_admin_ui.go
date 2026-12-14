@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 )
 
 // AdminLoginURLReply holds the authorization URL and state for an OIDC login redirect.

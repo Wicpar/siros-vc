@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
 
 	"github.com/golang-jwt/jwt/v5"
 )

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/stretchr/testify/assert"

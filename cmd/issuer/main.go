@@ -7,15 +7,15 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/internal/issuer/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/issuer/auditlog"
 	"github.com/sirosfoundation/siros-vc/internal/issuer/grpcserver"
 	"github.com/sirosfoundation/siros-vc/internal/issuer/httpserver"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 type service interface {

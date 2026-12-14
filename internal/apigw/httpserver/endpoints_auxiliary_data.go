@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/codes"

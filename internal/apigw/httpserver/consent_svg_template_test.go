@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
+	"github.com/sirosfoundation/siros-vc/internal/vcclient"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
-	"github.com/sirosfoundation/siros-vc/pkg/vcclient"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/sirosfoundation/siros-vc/internal/eduapi"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
-	"github.com/sirosfoundation/siros-vc/pkg/eduapi"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 )

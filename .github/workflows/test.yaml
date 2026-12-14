@@ -274,7 +274,7 @@ jobs:
 
       - name: Build the native libraries
         # pkg/mdoc/zknative_vega includes zk_cred_vega_go.h and
-        # pkg/mdoc/zkvegaworker transitively pulls in pkg/bbs/bbsnative,
+        # pkg/mdoc/zkvegaworker transitively pulls in internal/bbs/bbsnative,
         # so the zknative tag does not compile without all three staged.
         run: |
           make bbs-native-lib
@@ -372,8 +372,8 @@ jobs:
           # Ask the module for its own path rather than naming it. A
           # hardcoded one stops matching the moment the module is
           # renamed, and the guard then passes forever in silence.
-          if printf '%s\n' "$deps" | grep -q "^$(go list -m)/pkg/bbs\$"; then
-            echo "::error::pkg/openid4vp, pkg/trust or pkg/sdjwtvc depends on pkg/bbs"
+          if printf '%s\n' "$deps" | grep -q "^$(go list -m)/internal/bbs\$"; then
+            echo "::error::pkg/openid4vp, pkg/trust or pkg/sdjwtvc depends on internal/bbs"
             exit 1
           fi
 
@@ -387,7 +387,7 @@ jobs:
           go build ./...
 
       - name: Run the BBS stub tests without the tag
-        run: go test ./pkg/bbs/ ./internal/issuer/apiv1/
+        run: go test ./internal/bbs/ ./internal/issuer/apiv1/
 
   # Moved here from sonarcloud.yml so the scan can read the coverage
   # profile the test job produced. sonar-project.properties has named

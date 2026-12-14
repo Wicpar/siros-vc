@@ -3,7 +3,7 @@ package apiv1
 import (
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

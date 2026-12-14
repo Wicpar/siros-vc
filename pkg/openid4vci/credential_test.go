@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

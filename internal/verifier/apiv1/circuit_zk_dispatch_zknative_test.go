@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/circuits"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/verifier"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/circuits"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 )
 
 // Which library opens an allowed artifact is decided by the entry's
@@ -37,7 +37,7 @@ const (
 )
 
 // The Longfellow archive circuit's catalog parameters, as
-// pkg/nymauth/verifier's own fixture states them. A stale value here
+// internal/nymauth/verifier's own fixture states them. A stale value here
 // is a load failure, never a verification against the wrong circuit:
 // the loader checks the artifact against them.
 var longfellowFixtureParams = circuits.Entry{

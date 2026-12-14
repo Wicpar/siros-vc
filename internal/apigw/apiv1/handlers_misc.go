@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/status/apiv1_status"
-	"github.com/sirosfoundation/siros-vc/pkg/status"
+	"github.com/sirosfoundation/siros-vc/internal/status"
 )
 
 // Health returns the aggregated readiness of apigw and its downstream

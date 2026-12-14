@@ -8,7 +8,7 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
 	"github.com/sirosfoundation/siros-vc/internal/gen/registry/apiv1_registry"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
 )

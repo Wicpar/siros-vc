@@ -10,14 +10,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
 	"github.com/sirosfoundation/siros-vc/internal/registry/apiv1"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/tokenstatuslist"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 // newRoutedTestService wires a Service with the real status list routes on a

@@ -9,11 +9,11 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/auth_providers/oidcrp"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/cache"
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 	"github.com/sirosfoundation/siros-vc/internal/gen/issuer/apiv1_issuer"
+	"github.com/sirosfoundation/siros-vc/internal/grpchelpers"
+	"github.com/sirosfoundation/siros-vc/internal/issuance"
 	"github.com/sirosfoundation/siros-vc/pkg/credential"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
-	"github.com/sirosfoundation/siros-vc/pkg/grpchelpers"
-	"github.com/sirosfoundation/siros-vc/pkg/issuance"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 

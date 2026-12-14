@@ -7,8 +7,8 @@ import (
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
 
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm/crypto"
-	"github.com/sirosfoundation/siros-vc/pkg/didcomm/routing"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm/crypto"
+	"github.com/sirosfoundation/siros-vc/internal/didcomm/routing"
 	"github.com/sirosfoundation/siros-vc/test/didcomm_interop/harness"
 )
 

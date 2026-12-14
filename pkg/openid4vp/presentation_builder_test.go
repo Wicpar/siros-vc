@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 )
 
@@ -12,7 +12,7 @@ func TestPresentationBuilder_BuildFromScopes(t *testing.T) {
 	ctx := t.Context()
 
 	// Load test templates
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/multi_template.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/multi_template.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestPresentationBuilder_BuildFromScopes(t *testing.T) {
 func TestPresentationBuilder_BuildFromTemplate(t *testing.T) {
 	ctx := t.Context()
 
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/multi_template.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/multi_template.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestPresentationBuilder_BuildFromTemplate(t *testing.T) {
 func TestPresentationBuilder_BuildDCQLQuery(t *testing.T) {
 	ctx := t.Context()
 
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/multi_template.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/multi_template.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestPresentationBuilder_BuildDCQLQuery(t *testing.T) {
 func TestPresentationBuilder_ListTemplates(t *testing.T) {
 	ctx := t.Context()
 
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/multi_template.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/multi_template.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestPresentationBuilder_ListTemplates(t *testing.T) {
 func TestPresentationBuilder_GetTemplate(t *testing.T) {
 	ctx := t.Context()
 
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/multi_template.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/multi_template.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -333,7 +333,7 @@ func TestPresentationBuilder_ScopePriority(t *testing.T) {
 	ctx := t.Context()
 
 	// Use dedicated fixture with openid template for proper priority testing
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/scope_priority_test.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/scope_priority_test.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}
@@ -411,7 +411,7 @@ func TestPresentationBuilder_CopyDCQLMetaQuery(t *testing.T) {
 	}{
 		{
 			name:           "mso_mdoc preserves DoctypeValue",
-			fixture:        "../configuration/testdata/mdoc_template.yaml",
+			fixture:        "../../internal/configuration/testdata/mdoc_template.yaml",
 			scopes:         []string{"openid", "mdl"},
 			expectedFormat: "mso_mdoc",
 			checkMeta: func(t *testing.T, cred openid4vp.CredentialQuery) {
@@ -422,7 +422,7 @@ func TestPresentationBuilder_CopyDCQLMetaQuery(t *testing.T) {
 		},
 		{
 			name:           "ldp_vc preserves TypeValues",
-			fixture:        "../configuration/testdata/w3c_vc_template.yaml",
+			fixture:        "../../internal/configuration/testdata/w3c_vc_template.yaml",
 			scopes:         []string{"openid", "diploma"},
 			expectedFormat: "ldp_vc",
 			checkMeta: func(t *testing.T, cred openid4vp.CredentialQuery) {
@@ -490,7 +490,7 @@ func TestPresentationBuilder_CopyDCQLMetaQuery(t *testing.T) {
 func TestTemplateSelectionIsConsistentAndDeterministic(t *testing.T) {
 	ctx := t.Context()
 
-	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../configuration/testdata/overlapping_scope_templates.yaml")
+	config, err := configuration.LoadPresentationRequestsFromFile(ctx, "../../internal/configuration/testdata/overlapping_scope_templates.yaml")
 	if err != nil {
 		t.Fatalf("Failed to load test config: %v", err)
 	}

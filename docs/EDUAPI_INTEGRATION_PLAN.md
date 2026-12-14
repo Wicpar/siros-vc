@@ -216,7 +216,7 @@ The issuer signs an SD-JWT credential and returns it to Lisa's wallet via OpenID
 │                                      │
 │  ┌────────────────────────────┐      │
 │  │   eduapi.Client            │      │
-│  │   (pkg/eduapi/)            │      │
+│  │   (internal/eduapi/)            │      │
 │  │                            │      │
 │  │  - OAuth2 token mgmt      │      │
 │  │  - GetPerson()             │      │

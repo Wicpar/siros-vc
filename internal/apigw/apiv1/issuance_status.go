@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/cache"
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
 )
 
 // Issuance states a customer service can observe. They only move forward;

@@ -12,19 +12,19 @@ import (
 	"strings"
 
 	verifierdocs "github.com/sirosfoundation/siros-vc/docs/verifier"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/swaggerui"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/middleware"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/notify"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/staticembed"
 	"github.com/sirosfoundation/siros-vc/internal/webvendor"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openidfederation"
 	"github.com/sirosfoundation/siros-vc/pkg/pki"
-	"github.com/sirosfoundation/siros-vc/pkg/swaggerui"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/gin-contrib/sessions"
 

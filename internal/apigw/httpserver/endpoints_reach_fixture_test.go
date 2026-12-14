@@ -10,9 +10,9 @@ import (
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
-	"github.com/sirosfoundation/siros-vc/pkg/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
+	"github.com/sirosfoundation/siros-vc/internal/resourcereach"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/resourcereach"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

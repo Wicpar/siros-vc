@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/db"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
 )

@@ -3,7 +3,7 @@ package apiv1
 import (
 	"net/http"
 
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 )
 
 // vpResponseParseError classifies an Authorization Response this verifier

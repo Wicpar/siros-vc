@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/apiv1"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/helpers"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 
 	"github.com/gin-contrib/sessions"

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sirosfoundation/siros-vc/pkg/bbs"
+	"github.com/sirosfoundation/siros-vc/internal/bbs"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 )

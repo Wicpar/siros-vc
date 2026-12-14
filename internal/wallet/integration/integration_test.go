@@ -25,12 +25,12 @@ import (
 	"time"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/jwktest"
 	"github.com/sirosfoundation/siros-vc/internal/wallet/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/wallet/config"
 	"github.com/sirosfoundation/siros-vc/internal/wallet/credential"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/jwktest"
 
 	jwtv5 "github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"

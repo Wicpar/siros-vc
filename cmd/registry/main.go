@@ -6,17 +6,17 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
 	"github.com/sirosfoundation/siros-vc/internal/registry/apiv1"
 	"github.com/sirosfoundation/siros-vc/internal/registry/cache"
 	"github.com/sirosfoundation/siros-vc/internal/registry/db"
 	"github.com/sirosfoundation/siros-vc/internal/registry/grpcserver"
 	"github.com/sirosfoundation/siros-vc/internal/registry/httpserver"
 	"github.com/sirosfoundation/siros-vc/internal/registry/tokenstatuslistissuer"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 type service interface {

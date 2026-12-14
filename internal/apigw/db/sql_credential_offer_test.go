@@ -3,10 +3,10 @@ package db
 import (
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/testsupport"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/sqltest"
+	"github.com/sirosfoundation/siros-vc/internal/testsupport/tracertest"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/sqltest"
-	"github.com/sirosfoundation/siros-vc/pkg/testsupport/tracertest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

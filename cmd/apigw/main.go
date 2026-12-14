@@ -16,12 +16,12 @@ import (
 	"github.com/sirosfoundation/siros-vc/internal/apigw/importer"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/inbound"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/outbound"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
-	"github.com/sirosfoundation/siros-vc/pkg/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
+	"github.com/sirosfoundation/siros-vc/internal/legacyclaims"
+	"github.com/sirosfoundation/siros-vc/internal/metric"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
-	"github.com/sirosfoundation/siros-vc/pkg/metric"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 )
 
 type service interface {

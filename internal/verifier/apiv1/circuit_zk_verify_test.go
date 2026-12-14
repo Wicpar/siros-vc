@@ -11,13 +11,13 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/circuits"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/notify"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/circuits"
-	"github.com/sirosfoundation/siros-vc/pkg/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"

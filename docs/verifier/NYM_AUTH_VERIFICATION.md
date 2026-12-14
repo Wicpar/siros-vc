@@ -125,7 +125,7 @@ belongs to, which is a different string from its `system_id`. The alias
 `urn:circuits:vega:nym_auth:v1` belongs to the proof system `vega-v1`,
 and the catalog's own id for the same entry (`nymauth-vega-mdoc-v1`) is
 a third string again; see `Systems` in
-[`pkg/nymauth/systems.go`](../../pkg/nymauth/systems.go).
+[`internal/nymauth/systems.go`](../../internal/nymauth/systems.go).
 
 Both arrays travel to the wallet and both are applied, so adding the
 Vega alias to `system_id_values` while leaving

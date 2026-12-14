@@ -19,8 +19,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirosfoundation/siros-vc/internal/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
-	"github.com/sirosfoundation/siros-vc/pkg/configuration"
 	"github.com/sirosfoundation/siros-vc/pkg/credential/primitives"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"

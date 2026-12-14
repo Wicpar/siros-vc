@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/oauth2client/oauth2clienttest"
+	"github.com/sirosfoundation/siros-vc/internal/oeapi"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/oauth2client/oauth2clienttest"
-	"github.com/sirosfoundation/siros-vc/pkg/oeapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

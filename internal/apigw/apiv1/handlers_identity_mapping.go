@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
+	"github.com/sirosfoundation/siros-vc/internal/resourcereach"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/resourcereach"
 
 	"github.com/google/uuid"
 )

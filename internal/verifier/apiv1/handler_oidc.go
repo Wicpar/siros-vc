@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirosfoundation/siros-vc/internal/crypto"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/db"
 	"github.com/sirosfoundation/siros-vc/pkg/cache"
-	"github.com/sirosfoundation/siros-vc/pkg/crypto"
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"

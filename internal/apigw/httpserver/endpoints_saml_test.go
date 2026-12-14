@@ -25,12 +25,12 @@ import (
 	authproviders "github.com/sirosfoundation/siros-vc/internal/apigw/auth_providers"
 	"github.com/sirosfoundation/siros-vc/internal/apigw/auth_providers/samlsp"
 	apigwcache "github.com/sirosfoundation/siros-vc/internal/apigw/cache"
+	"github.com/sirosfoundation/siros-vc/internal/trace"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vci"
-	"github.com/sirosfoundation/siros-vc/pkg/trace"
 
 	"github.com/beevik/etree"
 	samltypes "github.com/crewjam/saml"

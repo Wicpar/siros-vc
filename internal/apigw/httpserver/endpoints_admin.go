@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/apiv1"
+	"github.com/sirosfoundation/siros-vc/internal/resourcereach"
 	"github.com/sirosfoundation/siros-vc/pkg/credential"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/resourcereach"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"

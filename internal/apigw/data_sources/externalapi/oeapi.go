@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/sirosfoundation/siros-vc/internal/oeapi"
 	pkgcache "github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/oeapi"
 )
 
 // OEAPI is the Open Education API (OEAPI v6.0) data source: it fetches a

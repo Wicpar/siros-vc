@@ -2,7 +2,7 @@
 
 ## Overview
 
-Implement the [Aries Issue Credential 3.0](https://github.com/hyperledger/aries-rfcs/blob/main/features/0453-issue-credential-v2/README.md) protocol for DIDComm 2.1 in `pkg/didcomm/protocol/issuecredential/`.
+Implement the [Aries Issue Credential 3.0](https://github.com/hyperledger/aries-rfcs/blob/main/features/0453-issue-credential-v2/README.md) protocol for DIDComm 2.1 in `internal/didcomm/protocol/issuecredential/`.
 
 **Protocol URI:** `https://didcomm.org/issue-credential/3.0`
 
@@ -56,7 +56,7 @@ Implement the [Aries Issue Credential 3.0](https://github.com/hyperledger/aries-
 ## Implementation Structure
 
 ```
-pkg/didcomm/protocol/issuecredential/
+internal/didcomm/protocol/issuecredential/
 ├── issuecredential.go    # Types, constants, message constructors
 ├── handler.go            # Protocol handler with issuer/holder modes
 ├── state.go              # State machine for conversation tracking
@@ -393,7 +393,7 @@ func TestRoundTrip(t *testing.T)
 
 ## Dependencies
 
-- `vc/pkg/didcomm/message` - Message types
+- `vc/internal/didcomm/message` - Message types
 - `vc/pkg/vc20/crypto` - W3C VC Data Integrity signing
 - `vc/pkg/sdjwtvc` - SD-JWT VC signing (optional)
 
