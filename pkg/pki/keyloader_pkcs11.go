@@ -228,32 +228,11 @@ func extractECPublicKeyFromHSM(ctx *pkcs11.Ctx, session pkcs11.SessionHandle, ke
 		return nil, nil, err
 	}
 
-	// Parse EC point
-	// SoftHSM2 may wrap the point in an OCTET STRING (DER: 04 LEN DATA)
-	point := attrs[1].Value
-
-	// Unwrap DER OCTET STRING if present
-	if len(point) > 2 && point[0] == 0x04 {
-		// This is DER OCTET STRING tag
-		length := int(point[1])
-		if len(point) >= 2+length {
-			point = point[2 : 2+length]
-		}
+	point, err := ecPointFromAttribute(attrs[1].Value, curve)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	// Now point should start with 0x04 (uncompressed format indicator)
-	if len(point) < 3 || point[0] != 0x04 {
-		return nil, nil, fmt.Errorf("invalid EC point format: expected uncompressed (0x04), got 0x%02x", point[0])
-	}
-
-	// Calculate expected key length
 	keyLen := (curve.Params().BitSize + 7) / 8
-	expectedLen := 1 + 2*keyLen // 0x04 + X + Y
-
-	if len(point) != expectedLen {
-		return nil, nil, fmt.Errorf("invalid EC point length: got %d bytes, expected %d bytes for %s curve",
-			len(point), expectedLen, curve.Params().Name)
-	}
 
 	x := new(big.Int).SetBytes(point[1 : 1+keyLen])
 	y := new(big.Int).SetBytes(point[1+keyLen:])

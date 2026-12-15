@@ -35,10 +35,17 @@ import (
 // when this feature does not work against one.
 func (s *softhsmInstance) generateDeriveKeyPair(t *testing.T, keyLabel string) {
 	t.Helper()
+	s.generateDeriveKeyPairOnCurve(t, keyLabel, "prime256v1")
+}
+
+// generateDeriveKeyPairOnCurve is the same, for a named curve. The OpenSSL
+// names are what pkcs11-tool takes: prime256v1, secp384r1, secp521r1.
+func (s *softhsmInstance) generateDeriveKeyPairOnCurve(t *testing.T, keyLabel, curveName string) {
+	t.Helper()
 
 	cmd := exec.Command("pkcs11-tool",
 		"--module", s.modulePath, "--login", "--pin", s.userPIN,
-		"--keypairgen", "--key-type", "EC:prime256v1",
+		"--keypairgen", "--key-type", "EC:"+curveName,
 		"--usage-derive", "--label", keyLabel)
 	cmd.Env = append(os.Environ(), "SOFTHSM2_CONF="+s.configPath)
 	output, err := cmd.CombinedOutput()
@@ -528,4 +535,94 @@ func TestPKCS11ECDH_RefusesAMismatchedPair(t *testing.T) {
 	}
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a pair")
+}
+
+// The same arithmetic check as TestPKCS11ECDH_AgreesWithSoftware, on every
+// curve the token path now follows rather than only P-256.
+//
+// P-521 is the one that matters most here: its uncompressed point is 133
+// bytes, which a short-form DER length cannot express, so it exercises the
+// wrapper as well as the agreement.
+func TestPKCS11ECDH_AgreesWithSoftwareOnEveryCurve(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	for _, tc := range []struct {
+		openSSLName string
+		curve       elliptic.Curve
+		ecdhCurve   ecdh.Curve
+	}{
+		{"prime256v1", elliptic.P256(), ecdh.P256()},
+		{"secp384r1", elliptic.P384(), ecdh.P384()},
+		{"secp521r1", elliptic.P521(), ecdh.P521()},
+	} {
+		t.Run(tc.curve.Params().Name, func(t *testing.T) {
+			hsm := setupLocalSoftHSM2(t)
+			useSoftHSMConf(t, hsm)
+			keyLabel := "ecdh-" + tc.openSSLName
+			hsm.generateDeriveKeyPairOnCurve(t, keyLabel, tc.openSSLName)
+
+			key, err := pki.NewPKCS11ECDH(hsm.ecdhConfig(keyLabel))
+			require.NoError(t, err, "loading a %s key failed; the self-test runs an agreement, so this covers it too", tc.curve.Params().Name)
+			defer key.Close()
+
+			issuerPublic := key.PublicKey()
+			require.NotNil(t, issuerPublic)
+			require.Equal(t, tc.curve, issuerPublic.Curve)
+
+			wallet, err := tc.ecdhCurve.GenerateKey(rand.Reader)
+			require.NoError(t, err)
+			issuerECDH, err := issuerPublic.ECDH()
+			require.NoError(t, err)
+			want, err := wallet.ECDH(issuerECDH)
+			require.NoError(t, err)
+
+			got, err := key.ECDH(wallet.PublicKey())
+			require.NoError(t, err)
+			assert.Equal(t, want, got, "the token and the software side disagree about Z")
+			assert.Len(t, got, (tc.curve.Params().BitSize+7)/8, "Z is not the field size")
+		})
+	}
+}
+
+// A peer on a curve the token key is not on must be refused before the point
+// reaches the token. A token derives from whatever it is handed, and that is
+// how an invalid-curve attack gets its first bits.
+func TestPKCS11ECDH_PeerOnAnotherCurveIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	hsm := setupLocalSoftHSM2(t)
+	useSoftHSMConf(t, hsm)
+	const keyLabel = "ecdh-mismatch"
+	hsm.generateDeriveKeyPairOnCurve(t, keyLabel, "prime256v1")
+
+	key, err := pki.NewPKCS11ECDH(hsm.ecdhConfig(keyLabel))
+	require.NoError(t, err)
+	defer key.Close()
+
+	foreign, err := ecdh.P384().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	_, err = key.ECDH(foreign.PublicKey())
+	require.Error(t, err, "a P-384 peer was accepted for a P-256 token key")
+
+	// Assert the refusal came from the preflight check and not from the
+	// token. A bare require.Error passes either way: delete the curve
+	// check and SoftHSM2 rejects the point itself, inside C_DeriveKey,
+	// so the test would still go green while the property it exists to
+	// protect - that a foreign-curve point never reaches the token - had
+	// been lost. The requirement is about where the refusal happens, so
+	// the assertion has to be too.
+	require.ErrorContains(t, err, "on another curve",
+		"the point was refused, but not by the preflight check: %v", err)
+
+	// And the key still works afterwards, so a refusal costs no session.
+	ownPeer, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	z, err := key.ECDH(ownPeer.PublicKey())
+	require.NoError(t, err, "the key stopped working after a refused peer")
+	require.Len(t, z, 32)
 }
