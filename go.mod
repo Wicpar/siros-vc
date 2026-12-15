@@ -49,8 +49,8 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/russellhaering/goxmldsig v1.6.1
-	github.com/sirosfoundation/go-cryptoutil v0.9.1
-	github.com/sirosfoundation/go-cryptoutil/ed448 v0.9.1
+	github.com/sirosfoundation/go-cryptoutil v0.11.0
+	github.com/sirosfoundation/go-cryptoutil/ed448 v0.11.0
 	github.com/sirosfoundation/go-spocp v0.1.0
 	github.com/sirosfoundation/go-trust v0.34.0
 	github.com/sirosfoundation/go-ts11client v0.0.0-20260821071625-a8d5997107d0
