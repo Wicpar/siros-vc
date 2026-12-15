@@ -73,10 +73,13 @@ func (r *RevocationCheck) Evaluate(result *revocation.CheckResult, err error, su
 
 // revocationState maps vc's check outcome onto go-trust's state.
 //
-// Anything that is not plainly valid or plainly revoked - suspended, an
-// error, a nil result - becomes Undetermined. Suspended in particular is not
-// folded into valid: it means the authority has said something about this
-// certificate, just not that it is good.
+// Suspended is folded in with revoked, not with valid: the authority has said
+// something about this certificate, and what it said is not that the
+// certificate is good. Reading that as Revoked is the strict reading, and the
+// strict reading is the safe one here.
+//
+// Undetermined is reserved for the outcomes where nothing was learned at all:
+// an error from the checker, a nil result, or a status vc could not resolve.
 func revocationState(result *revocation.CheckResult, err error) rpcert.RevocationState {
 	if err != nil || result == nil {
 		return rpcert.RevocationUndetermined

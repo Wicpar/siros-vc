@@ -748,3 +748,54 @@ func TestStatusListChecker_JWTRepeatedAndNbfClaims(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+// Every status byte the Token Status List spec does not define as VALID is
+// non-valid here, and that includes the two ranges draft-ietf-oauth-status-list
+// Section 7.1 permanently reserves as application specific (0x03, 0x0C-0x0F)
+// and the range it reserves for future registration (0x04-0x0B). vc assigns no
+// meaning to any of them, so they become StatusUnknown, which callers reject
+// because it is not StatusValid. Nothing silently passes as good.
+func TestMapStatusCodeIsFailClosed(t *testing.T) {
+	assert.Equal(t, StatusValid, mapStatusCode(0x00))
+	assert.Equal(t, StatusInvalid, mapStatusCode(0x01))
+	assert.Equal(t, StatusSuspended, mapStatusCode(0x02))
+
+	for code := 0x03; code <= 0xFF; code++ {
+		got := mapStatusCode(uint8(code))
+		assert.Equalf(t, StatusUnknown, got, "status byte %#02x must be Unknown", code)
+		assert.NotEqualf(t, StatusValid, got, "status byte %#02x must never pass as valid", code)
+	}
+}
+
+// The same guard end to end: a served status list whose entry is the
+// application-specific byte 0x03 yields a result the verifier rejects.
+func TestCheckStatusRejectsApplicationSpecificStatusByte(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sl := tokenstatuslist.NewWithConfig([]uint8{0x03}, "https://registry.test", "http://"+r.Host+r.URL.Path)
+		signed, err := sl.GenerateJWT(tokenstatuslist.JWTSigningConfig{SigningKey: key, SigningMethod: jwt.SigningMethodES256})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", tokenstatuslist.MediaTypeJWT)
+		_, _ = w.Write([]byte(signed))
+	}))
+	defer server.Close()
+
+	checker, err := NewStatusListChecker(
+		WithCache(cache.NewMemoryCache[[]uint8](5*time.Minute)),
+		WithHTTPClient(server.Client()),
+		WithKeyResolver(testKeyResolver{key: &key.PublicKey}),
+	)
+	require.NoError(t, err)
+
+	ref := &Reference{Scheme: SchemeStatusList, URI: server.URL + "/statuslists/0", Index: 0}
+	result, err := NewRegistry(checker).CheckStatus(t.Context(), ref)
+	require.NoError(t, err)
+	assert.Equal(t, StatusUnknown, result.Status)
+	assert.Equal(t, uint8(0x03), result.StatusCode, "the raw byte is preserved for the caller")
+	assert.NotEqual(t, StatusValid, result.Status)
+}
