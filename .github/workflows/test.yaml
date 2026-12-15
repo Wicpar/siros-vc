@@ -65,6 +65,16 @@ jobs:
       - name: Run JS unit tests
         run: make test-js
 
+      # Covers the pkg/pki and pkg/jose SoftHSM integration tests gated by
+      # //go:build pkcs11. BEFORE the upload, and with a profile: these
+      # tests have always run in CI, but as a separate tagged invocation
+      # whose coverage was never collected, so Sonar read the lines only
+      # they reach as untested.
+      - name: Run PKCS#11 integration tests with coverage
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/zk-cred-bbs/lib
+        run: make test-pkcs11-coverage
+
       # Handed to the sonarcloud job below through an artifact: it runs
       # on a different runner, and re-running the suite there would
       # repeat the SoftHSM, Rust and zk-cred-bbs setup above.
@@ -75,14 +85,6 @@ jobs:
           path: coverage.out
           retention-days: 1
           if-no-files-found: error
-
-      # test-pkcs11 covers the pkg/pki and pkg/jose SoftHSM integration
-      # tests gated by //go:build pkcs11. Without this step the PKCS#11
-      # code paths would only be compile-checked in CI.
-      - name: Run PKCS#11 integration tests
-        env:
-          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/zk-cred-bbs/lib
-        run: make test-pkcs11
 
       # Compiles the tagged test files. internal/wallet/integration and
       # internal/verifier/integration need a running stack, so CI only vets

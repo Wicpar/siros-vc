@@ -159,7 +159,7 @@ comma                   := ,
 	zk-native-lib-vega zk-native-lib-vega-staged zk-native-lib-vega-ensure \
 	_check-native-host \
 	check-protoc diagram install-tools mcp-status clean-apt-cache vscode vendor-js \
-	test-pkcs11 test-apigw-integration \
+	test-pkcs11 test-pkcs11-coverage test-apigw-integration \
 	test-wallet test-wallet-vci test-wallet-vp test-wallet-e2e test-wallet-stack \
 	test-wallet-stack-vci test-wallet-stack-vp test-wallet-stack-e2e test-wallet-stack-security \
 	test-cross-device test-cross-device-quick \
@@ -405,6 +405,32 @@ test-js-deps: ## Install the staticembed JS dev dependencies when missing
 test-pkcs11: ## Test pkg/pki and pkg/jose (cgo, PKCS#11 code paths)
 	$(info Testing pkg/pki and pkg/jose)
 	CGO_ENABLED=1 go test -v -tags pkcs11 ./pkg/pki/... ./pkg/jose/...
+
+# The same tests, with a profile merged into coverage.out.
+#
+# CI already runs the PKCS#11 tests, so the code they exercise is tested -
+# but their run carries its own build tag and so is a SEPARATE go test
+# invocation, whose coverage went nowhere. Sonar then read every line only
+# these tests reach as untested: pkg/pki measured 28.1% when the tests CI
+# actually runs put it at 66.7%, and PKCS11ECDH.ECDH read as 0% when it is
+# 61.9%. That is worse than a missing test, because it pushes whoever sees
+# the gate fail towards writing a second, weaker test for code that is
+# already covered.
+#
+# Merging profiles that overlap is fine here: ./pkg/pki/... appears in both
+# this profile and test-coverage's, and `go tool cover` sums the duplicated
+# blocks rather than rejecting them - verified against both.
+#
+# Kept separate from test-coverage so that target still runs on a clean
+# checkout without test-env, which is why the tag exists at all.
+test-pkcs11-coverage: ## Run the PKCS#11 tests with coverage, merged into coverage.out
+	$(info Testing pkg/pki and pkg/jose with coverage)
+	@mkdir -p $(COVERAGE_DIR)
+	CGO_ENABLED=1 go test -tags pkcs11 \
+		-covermode=atomic -coverprofile=$(COVERAGE_DIR)/pkcs11.out \
+		./pkg/pki/... ./pkg/jose/...
+	@{ echo "mode: atomic"; cat $(COVERAGE_DIR)/*.out | grep -v '^mode:' || true; } > $(COVERAGE_PROFILE)
+	@echo "Wrote $(COVERAGE_PROFILE) ($$(grep -c . $(COVERAGE_PROFILE)) lines)"
 
 # These two packages run against mocks. internal/wallet/integration and
 # internal/verifier/integration need a running stack (test-wallet-stack,

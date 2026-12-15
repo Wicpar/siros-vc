@@ -217,3 +217,24 @@ func TestEcPointFromAttributeRefusesANilCurve(t *testing.T) {
 		t.Fatal("a nil curve was accepted")
 	}
 }
+
+// derOctetString handles three length forms and refuses past them. No curve
+// comes close to the limit, but the refusal is the branch that keeps a
+// silent truncation from being the alternative: byte(len(b)>>8) would wrap
+// and produce a valid-looking header for the wrong length.
+func TestDerOctetStringRefusesWhatItCannotExpress(t *testing.T) {
+	if _, err := derOctetString(make([]byte, 0x10000)); err == nil {
+		t.Fatal("65536 bytes were wrapped, so the length header silently wrapped too")
+	}
+	// The boundary just below must still work, and in the two-byte form.
+	out, err := derOctetString(make([]byte, 0xffff))
+	if err != nil {
+		t.Fatalf("65535 bytes refused: %v", err)
+	}
+	if out[0] != 0x04 || out[1] != 0x82 || out[2] != 0xff || out[3] != 0xff {
+		t.Fatalf("wrong header for the largest expressible length: % x", out[:4])
+	}
+	if len(out) != 4+0xffff {
+		t.Fatalf("got %d bytes, want %d", len(out), 4+0xffff)
+	}
+}
