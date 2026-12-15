@@ -22,6 +22,3 @@ var ErrTokenGenerationFailed = errors.New("failed to generate status list token"
 
 // ErrInvalidStatusIndex is returned when the status index is out of bounds.
 var ErrInvalidStatusIndex = errors.New("invalid status index: out of bounds")
-
-// ErrInvalidStatusValue is returned when the status value is not a valid Status Type (0-2 per Section 7.1).
-var ErrInvalidStatusValue = errors.New("invalid status value: must be 0 (VALID), 1 (INVALID), or 2 (SUSPENDED)")
