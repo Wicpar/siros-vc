@@ -125,15 +125,23 @@ func NewPKCS11ECDH(config *PKCS11Config) (*PKCS11ECDH, error) {
 // a wallet problem and is discovered by a user. Doing the agreement here
 // moves it to the line in the config file that caused it.
 func (k *PKCS11ECDH) selfTest() error {
-	probe, err := ecdh.P256().GenerateKey(rand.Reader)
+	probeCurve, err := ecdhCurveFor(k.public.Curve)
+	if err != nil {
+		return fmt.Errorf("key %s: %w", k.keyLabel, err)
+	}
+	// The probe is on the token key's curve, not a fixed one: an agreement
+	// between different curves cannot happen, so a P-256 probe against a
+	// P-384 key would fail the self-test for the wrong reason and look like
+	// a broken token.
+	probe, err := probeCurve.GenerateKey(rand.Reader)
 	if err != nil {
 		return fmt.Errorf("key %s: generating a probe key: %w", k.keyLabel, err)
 	}
 
 	z, deriveErr := k.ECDH(probe.PublicKey())
 	if deriveErr == nil {
-		if len(z) != p256FieldSize {
-			return fmt.Errorf("key %s: the token derived %d bytes, want %d", k.keyLabel, len(z), p256FieldSize)
+		if want := fieldSize(k.public.Curve); len(z) != want {
+			return fmt.Errorf("key %s: the token derived %d bytes, want %d", k.keyLabel, len(z), want)
 		}
 
 		// The other side of the same agreement, computed here from the
@@ -215,8 +223,8 @@ func (k *PKCS11ECDH) findKey() error {
 	if err != nil {
 		return err
 	}
-	if public.Curve != elliptic.P256() {
-		return fmt.Errorf("key %s: want curve P-256, got %s", k.keyLabel, public.Curve.Params().Name)
+	if _, err := ecdhCurveFor(public.Curve); err != nil {
+		return fmt.Errorf("key %s: %w", k.keyLabel, err)
 	}
 	k.public = public
 
@@ -237,8 +245,17 @@ func (k *PKCS11ECDH) ECDH(peer *ecdh.PublicKey) ([]byte, error) {
 	if peer == nil {
 		return nil, fmt.Errorf("no peer public key")
 	}
-	if peer.Curve() != ecdh.P256() {
-		return nil, fmt.Errorf("peer public key is not on P-256")
+	// The peer must be on the SAME curve as the token key, and that is
+	// checked before the point is handed over. A token derives from whatever
+	// point it is given, so a point on another curve is an invalid-curve
+	// attack's first move - it recovers the private key a few bits per
+	// agreement, and the key never leaves the token to be protected later.
+	want, err := ecdhCurveFor(k.public.Curve)
+	if err != nil {
+		return nil, err
+	}
+	if peer.Curve() != want {
+		return nil, fmt.Errorf("peer public key is on another curve than key %s (%s)", k.keyLabel, k.public.Curve.Params().Name)
 	}
 
 	k.mu.Lock()
@@ -252,7 +269,7 @@ func (k *PKCS11ECDH) ECDH(peer *ecdh.PublicKey) ([]byte, error) {
 	// from ecdh.PublicKey it is already known to be on the curve.
 	point := peer.Bytes()
 
-	z, err := k.derive(point, p256FieldSize)
+	z, err := k.derive(point, fieldSize(k.public.Curve))
 	if err == nil {
 		return z, nil
 	}
@@ -269,7 +286,7 @@ func (k *PKCS11ECDH) ECDH(peer *ecdh.PublicKey) ([]byte, error) {
 	if wrapErr != nil {
 		return nil, err
 	}
-	z, derErr := k.derive(wrapped, p256FieldSize)
+	z, derErr := k.derive(wrapped, fieldSize(k.public.Curve))
 	if derErr != nil {
 		return nil, fmt.Errorf("CKM_ECDH1_DERIVE failed with a raw EC point (%w) and with a DER-wrapped one (%w)", err, derErr)
 	}
@@ -277,11 +294,34 @@ func (k *PKCS11ECDH) ECDH(peer *ecdh.PublicKey) ([]byte, error) {
 	return z, nil
 }
 
-// p256FieldSize is the length of a P-256 shared secret. CKA_VALUE_LEN has
-// to be stated when deriving because a generic secret has no implied
-// length, and a module that silently produced a shorter one would produce a
-// wrong KEK rather than an error.
-const p256FieldSize = 32
+// fieldSize is the length of a shared secret on curve: Z is the x
+// coordinate, left-padded to the field size. CKA_VALUE_LEN has to be stated
+// when deriving because a generic secret has no implied length, and a module
+// that silently produced a shorter one would produce a wrong KEK rather than
+// an error.
+func fieldSize(curve elliptic.Curve) int {
+	return (curve.Params().BitSize + 7) / 8
+}
+
+// ecdhCurveFor maps a curve to its crypto/ecdh twin, which is what a peer
+// public key is expressed in.
+//
+// There is no list of permitted curves here. Which curves an issuer may use
+// is a policy, and it belongs where the configured key is validated, not in
+// the code that drives the token: this follows whatever curve the token key
+// is actually on, and refuses only what crypto/ecdh cannot do at all.
+func ecdhCurveFor(curve elliptic.Curve) (ecdh.Curve, error) {
+	switch curve {
+	case elliptic.P256():
+		return ecdh.P256(), nil
+	case elliptic.P384():
+		return ecdh.P384(), nil
+	case elliptic.P521():
+		return ecdh.P521(), nil
+	default:
+		return nil, fmt.Errorf("curve %s cannot be used for ECDH", curve.Params().Name)
+	}
+}
 
 // derive runs one CKM_ECDH1_DERIVE and reads the result out of the token.
 func (k *PKCS11ECDH) derive(publicData []byte, valueLen int) ([]byte, error) {
@@ -328,14 +368,24 @@ func (k *PKCS11ECDH) derive(publicData []byte, valueLen int) ([]byte, error) {
 
 // derOctetString wraps b in a DER OCTET STRING, for the modules that want
 // pPublicData in that form.
+//
+// The length needs both forms. An uncompressed point is 1+2*fieldSize bytes,
+// which is 65 for P-256 and 97 for P-384 - but 133 for P-521, past the 127
+// that a short-form length can express. Short form only would have refused
+// every P-521 agreement with an error about DER rather than about curves.
 func derOctetString(b []byte) ([]byte, error) {
-	// An uncompressed P-256 point is 65 bytes, so the short-form length is
-	// always enough; anything longer is not a point this code produced.
-	if len(b) > 127 {
-		return nil, fmt.Errorf("cannot DER-wrap %d bytes in short form", len(b))
+	out := make([]byte, 0, len(b)+4)
+	out = append(out, 0x04)
+	switch {
+	case len(b) < 0x80:
+		out = append(out, byte(len(b)))
+	case len(b) <= 0xff:
+		out = append(out, 0x81, byte(len(b)))
+	case len(b) <= 0xffff:
+		out = append(out, 0x82, byte(len(b)>>8), byte(len(b)))
+	default:
+		return nil, fmt.Errorf("cannot DER-wrap %d bytes", len(b))
 	}
-	out := make([]byte, 0, len(b)+2)
-	out = append(out, 0x04, byte(len(b)))
 	return append(out, b...), nil
 }
 
