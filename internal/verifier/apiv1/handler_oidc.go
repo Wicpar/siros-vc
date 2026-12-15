@@ -673,16 +673,34 @@ func (c *Client) GetOIDCRequestObject(ctx context.Context, req *GetRequestObject
 		return nil, ErrSessionExpired
 	}
 
-	// Generate nonce for this request
-	nonce, err := crypto.GenerateSecureToken(32, 0)
-	if err != nil {
-		c.log.Error(err, "Failed to generate nonce")
-		return nil, ErrServerError
-	}
-	session.RequestObjectNonce = nonce
-	if err := c.cacheService.AuthContext.Update(ctx, session); err != nil {
-		c.log.Error(err, "Failed to update session with nonce")
-		return nil, ErrServerError
+	// The challenge is minted once per session and reused by every later
+	// fetch, for the same reason the ephemeral encryption key is - see
+	// EphemeralEncryptionKeyCache.GenerateAndStoreIfAbsent, which guards the
+	// other half of this request object against exactly this.
+	//
+	// This endpoint is a plain repeatable GET. A wallet that fetches twice -
+	// a dropped mobile connection, a re-scanned QR, a client that prefetches
+	// - used to have the nonce replaced under the request object it was
+	// already acting on. Its presentation binds to the challenge it was
+	// given, vc20HandlerForOIDC then checks that against the newer one, and a
+	// valid response is refused with nothing in the logs to point at.
+	//
+	// Freshness is unaffected: the session IS the authorization request, so a
+	// new authorization request still gets a new challenge. Reusing it also
+	// spares a signature and a session-store write on every repeat fetch.
+	nonce := session.RequestObjectNonce
+	if nonce == "" {
+		generated, err := crypto.GenerateSecureToken(32, 0)
+		if err != nil {
+			c.log.Error(err, "Failed to generate nonce")
+			return nil, ErrServerError
+		}
+		session.RequestObjectNonce = generated
+		if err := c.cacheService.AuthContext.Update(ctx, session); err != nil {
+			c.log.Error(err, "Failed to update session with nonce")
+			return nil, ErrServerError
+		}
+		nonce = generated
 	}
 
 	// Create and sign request object using DCQL from session

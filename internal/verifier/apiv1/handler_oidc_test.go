@@ -2115,6 +2115,74 @@ func TestGetOIDCRequestObject(t *testing.T) {
 	}
 }
 
+// TestGetOIDCRequestObject_KeepsTheNonceAcrossRefetches covers a wallet
+// fetching the same request object twice. The challenge must survive, for the
+// same reason the session's encryption key must
+// (TestCreateRequestObject_ReusesTheSessionKey): the endpoint is a repeatable
+// GET, and a wallet that retries it is still holding the first request
+// object. Re-minting left that wallet bound to a challenge the session no
+// longer recognised, so vc20HandlerForOIDC refused a valid presentation.
+func TestGetOIDCRequestObject_KeepsTheNonceAcrossRefetches(t *testing.T) {
+	ctx := t.Context()
+
+	client, _ := CreateTestClientWithMock(t, nil)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	require.NoError(t, client.SetSigningKeyForTesting(key))
+
+	const sessionID = "session-nonce-refetch"
+	require.NoError(t, client.cacheService.AuthContext.Create(ctx, &cache.AuthorizationContext{
+		SessionID:   sessionID,
+		Status:      cache.SessionStatusPending,
+		CreatedAt:   time.Now(),
+		ExpiresAt:   time.Now().Add(10 * time.Minute).Unix(),
+		ClientID:    "test-client",
+		RedirectURI: "https://client.example.com/callback",
+		Scopes:      []string{"openid"},
+		DCQLQuery: &openid4vp.DCQL{
+			Credentials: []openid4vp.CredentialQuery{{
+				ID:     "test_credential",
+				Format: "vc+sd-jwt",
+				Meta:   openid4vp.MetaQuery{VCTValues: []string{"https://example.com/credential/test"}},
+			}},
+		},
+	}))
+
+	// The nonce as the WALLET sees it: read off the signed request object,
+	// not off the session, so the assertion covers what was actually served.
+	servedNonce := func(t *testing.T) string {
+		t.Helper()
+		resp, err := client.GetOIDCRequestObject(ctx, &GetRequestObjectRequest{SessionID: sessionID})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		claims := jwt.MapClaims{}
+		_, _, err = jwt.NewParser().ParseUnverified(resp.RequestObject, claims)
+		require.NoError(t, err)
+
+		nonce, ok := claims["nonce"].(string)
+		require.True(t, ok, "request object carries no nonce claim")
+		require.NotEmpty(t, nonce)
+		return nonce
+	}
+
+	first := servedNonce(t)
+
+	stored, err := client.cacheService.AuthContext.GetByID(ctx, sessionID)
+	require.NoError(t, err)
+	require.Equal(t, first, stored.RequestObjectNonce,
+		"the served challenge and the stored one disagree on the first fetch")
+
+	second := servedNonce(t)
+	assert.Equal(t, first, second,
+		"a re-fetch served a different challenge, orphaning the request object the wallet already holds")
+
+	stored, err = client.cacheService.AuthContext.GetByID(ctx, sessionID)
+	require.NoError(t, err)
+	assert.Equal(t, first, stored.RequestObjectNonce,
+		"a re-fetch replaced the challenge the first request object was bound to")
+}
+
 // TestProcessCallback tests the ProcessCallback handler
 func TestProcessCallback(t *testing.T) {
 	ctx := t.Context()
