@@ -13,6 +13,7 @@ import (
 	"github.com/sirosfoundation/siros-vc/internal/helpers"
 	"github.com/sirosfoundation/siros-vc/internal/nymauth"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
+	"github.com/sirosfoundation/siros-vc/pkg/nymv2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/sdjwtvc"
 )
@@ -111,7 +112,7 @@ func (c *Client) verifyCircuitZkScope(
 	dcAPI bool,
 	responseURI string,
 ) ([]sdjwtvc.CredentialCache, error) {
-	if c.nymAuthCircuits == nil {
+	if c.nymAuthCircuits == nil && c.nymV2 == nil {
 		// Advertised as a circuit_zk verifier by its own request and
 		// unable to check one. Refused rather than passed, because
 		// everything upstream is real and returning no error would
@@ -125,11 +126,14 @@ func (c *Client) verifyCircuitZkScope(
 		return nil, c.zkpReqError(scope, "no zkp_req presentation for scope", err, "query_id", query.ID)
 	}
 
-	// Shape, and binding to what THIS request offered. Nothing here
-	// is a verified fact yet; a pseudonym is the holder's claim.
-	presentations, err := openid4vp.ValidateZkpReqResponse(raw, c.circuitZkRequestFor(authCtx, query))
-	if err != nil {
-		return nil, c.zkpReqError(scope, "zkp_req presentation refused", err, "query_id", query.ID)
+	// V2 checks its own envelope against the stored request. Never retry
+	// a failed parse or proof under a different protocol.
+	var presentations []openid4vp.ZkpPresentation
+	if c.nymV2 == nil {
+		presentations, err = openid4vp.ValidateZkpReqResponse(raw, c.circuitZkRequestFor(authCtx, query))
+		if err != nil {
+			return nil, c.zkpReqError(scope, "zkp_req presentation refused", err, "query_id", query.ID)
+		}
 	}
 
 	channel := circuitZkChannelFor(dcAPI)
@@ -152,6 +156,18 @@ func (c *Client) verifyCircuitZkScope(
 		if origin, err = c.dcAPIOriginFor(authCtx); err != nil {
 			return nil, c.zkpReqError(scope, "cannot determine the DC API origin for the zkp_req session transcript", err)
 		}
+	}
+
+	if c.nymV2 != nil {
+		transcript, err := circuitZkTranscripts[channel](origin, authCtx.ClientID, authCtx.Nonce, responseURI, thumbprint)
+		if err != nil {
+			return nil, c.zkpReqError(scope, "cannot build the v2 session transcript", err)
+		}
+		credential, err := c.verifyV2Scope(ctx, authCtx, scope, query, transcript, raw, time.Now())
+		if err != nil {
+			return nil, c.zkpReqError(scope, "nym_auth v2 verification failed", err, "query_id", query.ID)
+		}
+		return []sdjwtvc.CredentialCache{credential}, nil
 	}
 
 	session, err := c.circuitZkSessionFor(authCtx, channel, origin, authCtx.ClientID, authCtx.Nonce,
@@ -322,6 +338,8 @@ func circuitZkCredential(scope string, presentation openid4vp.ZkpPresentation, v
 	// is worse than a missing one.
 	if proofSystem, known := nymauth.ProofSystem(presentation.SystemID); known {
 		claims[nymauth.ClaimProofSystem] = proofSystem
+	} else if circuit, ok := nymv2.Lookup(presentation.SystemID); ok {
+		claims[nymauth.ClaimProofSystem] = circuit.Backend
 	}
 	if presentation.HasProofTime {
 		// The T the proof was checked against, as the prover spelled

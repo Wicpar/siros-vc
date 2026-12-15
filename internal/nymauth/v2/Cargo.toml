@@ -1,0 +1,25 @@
+[package]
+name = "siros-nym-v2"
+version = "0.1.0"
+license = "BSD-2-Clause"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+base64 = "0.23.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+siros-zkp-catalogues = { path = "../wallet/crates/siros-zkp-catalogues", default-features = false, features = ["credential"] }
+siros-zkp-req = { path = "../wallet/crates/siros-zkp-req" }
+siros-mdoc = { path = "../wallet/crates/siros-mdoc" }
+siros-openid4vp = { path = "../wallet/crates/siros-openid4vp", default-features = false, features = ["resolve", "cbor"] }
+longfellow-zk = { path = "../lf/rust", default-features = false, features = ["mdoc", "verifier"] }
+p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

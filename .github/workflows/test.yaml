@@ -166,6 +166,25 @@ jobs:
             echo "::error::docs/CONFIGURATION.md is out of date. Run 'make gen-config-docs' and commit the result."
             exit 1
           fi
+
+  nymv2:
+    name: Longfellow v2 wallet interoperability
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/*.sum"
+      - name: Verify Wasm presentations with bundled and external circuits
+        run: |
+          make test-nymv2 build-verifier-nymv2
+          CGO_ENABLED=1 go test -count=1 -tags nymv2 ./pkg/nymv2 ./internal/configuration ./internal/verifier/apiv1
+
   # The zknative build tag gates pkg/mdoc's cgo path onto
   # zk-cred-longfellow's C ABI. Until this job existed, neither that cgo
   # code nor any of its four tagged test files was ever compiled by CI —

@@ -249,7 +249,7 @@ func (c *Client) offeredZkpReqProofSystems() []string {
 	if formats == nil || formats.ZkpReq == nil {
 		return nil
 	}
-	return formats.ZkpReq.ProofSystemValues
+	return formats.ZkpReq.Backends()
 }
 
 // circuitZkRawToken returns the whole vp_token ENVELOPE, as it

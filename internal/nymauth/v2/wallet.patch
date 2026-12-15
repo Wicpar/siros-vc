@@ -1,0 +1,619 @@
+diff --git a/crates/siros-mdoc/src/stored/error.rs b/crates/siros-mdoc/src/stored/error.rs
+index 5068495..42b294b 100644
+--- a/crates/siros-mdoc/src/stored/error.rs
++++ b/crates/siros-mdoc/src/stored/error.rs
+@@ -663,0 +664 @@ impl From<Core> for CborError {
++            | Core::NonShortest { .. }
+diff --git a/crates/siros-openid4vp/src/cbor/mod.rs b/crates/siros-openid4vp/src/cbor/mod.rs
+index aeb5293..2e95b98 100644
+--- a/crates/siros-openid4vp/src/cbor/mod.rs
++++ b/crates/siros-openid4vp/src/cbor/mod.rs
+@@ -24 +24 @@ pub use composed::Composed;
+-use read::{Lengths, Reader};
++use read::{Heads, Reader};
+@@ -95,0 +96,7 @@ pub enum CborError {
++    /// An integer, length or tag uses more argument bytes than RFC 8949 §4.1 requires.
++    #[error("the head at byte {at} uses a longer argument than necessary")]
++    #[explain(id = "cbor.non_shortest")]
++    NonShortest {
++        /// The item's offset.
++        at: usize,
++    },
+@@ -159 +166 @@ pub fn decode(bytes: &[u8]) -> Result<Value, CborError> {
+-    read(reader(bytes, MAX_DEPTH, Lengths::Any)?, 0)
++    read(reader(bytes, MAX_DEPTH, Heads::Any)?, 0)
+@@ -165 +172 @@ fn decode_inside(bytes: &[u8], depth: usize) -> Result<Value, CborError> {
+-    read(reader(bytes, MAX_DEPTH, Lengths::Any)?, depth)
++    read(reader(bytes, MAX_DEPTH, Heads::Any)?, depth)
+@@ -168,2 +175,4 @@ fn decode_inside(bytes: &[u8], depth: usize) -> Result<Value, CborError> {
+-/// One data item as [`decode`] reads it, with definite lengths alone (RFC 8949 §4.2.1) and
+-/// nested at most `depth` levels.
++/// One item with definite lengths and shortest integer, length and tag arguments
++/// (RFC 8949 §4.2.1), nested at most `depth` levels within [`MAX_DEPTH`]. Map order
++/// and floating-point widths remain unrestricted. [`decode`] and [`Written::read`]
++/// also admit other well-formed heads, for example in signed mdocs.
+@@ -173,2 +182,2 @@ fn decode_inside(bytes: &[u8], depth: usize) -> Result<Value, CborError> {
+-/// [`decode`]'s, an indefinite length ([`CborError::Indefinite`]), and nesting deeper than
+-/// `depth` ([`CborError::Depth`]).
++/// [`decode`]'s, an indefinite length ([`CborError::Indefinite`]), an overlong argument
++/// ([`CborError::NonShortest`]), or excessive nesting ([`CborError::Depth`]).
+@@ -176 +185 @@ pub fn decode_definite(bytes: &[u8], depth: usize) -> Result<Value, CborError> {
+-    read(reader(bytes, depth, Lengths::Definite)?, 0)
++    read(reader(bytes, depth, Heads::Shortest)?, 0)
+@@ -181 +190 @@ pub fn decode_definite(bytes: &[u8], depth: usize) -> Result<Value, CborError> {
+-fn reader(bytes: &[u8], depth: usize, lengths: Lengths) -> Result<Reader<'_>, CborError> {
++fn reader(bytes: &[u8], depth: usize, heads: Heads) -> Result<Reader<'_>, CborError> {
+@@ -185 +194 @@ fn reader(bytes: &[u8], depth: usize, lengths: Lengths) -> Result<Reader<'_>, Cb
+-    Ok(Reader::new(bytes, depth, lengths))
++    Ok(Reader::new(bytes, depth.min(MAX_DEPTH), heads))
+@@ -471,0 +481,11 @@ fn normal(float: f64) -> f64 {
++/// The shortest additional information for an integer, length or tag (RFC 8949 §4.1).
++fn preferred_info(argument: u64) -> u8 {
++    match u8::try_from(argument) {
++        Ok(small @ 0..=23) => small,
++        Ok(_) => 24,
++        Err(_) if u16::try_from(argument).is_ok() => 25,
++        Err(_) if u32::try_from(argument).is_ok() => 26,
++        Err(_) => 27,
++    }
++}
++
+@@ -474,20 +494,9 @@ fn head(major: u8, argument: u64, out: &mut Vec<u8>) {
+-    let major = major << 5;
+-    match (
+-        u8::try_from(argument),
+-        u16::try_from(argument),
+-        u32::try_from(argument),
+-    ) {
+-        (Ok(small), _, _) if small < 24 => out.push(major | small),
+-        (Ok(byte), _, _) => out.extend([major | 24, byte]),
+-        (_, Ok(short), _) => {
+-            out.push(major | 25);
+-            out.extend(short.to_be_bytes());
+-        }
+-        (_, _, Ok(word)) => {
+-            out.push(major | 26);
+-            out.extend(word.to_be_bytes());
+-        }
+-        _ => {
+-            out.push(major | 27);
+-            out.extend(argument.to_be_bytes());
+-        }
++    let info = preferred_info(argument);
++    out.push(major << 5 | info);
++    // The width selected above admits the entire argument.
++    match info {
++        24 => out.push(argument as u8),
++        25 => out.extend((argument as u16).to_be_bytes()),
++        26 => out.extend((argument as u32).to_be_bytes()),
++        27 => out.extend(argument.to_be_bytes()),
++        _ => {}
+diff --git a/crates/siros-openid4vp/src/cbor/read.rs b/crates/siros-openid4vp/src/cbor/read.rs
+index 3ecb336..cc29c9c 100644
+--- a/crates/siros-openid4vp/src/cbor/read.rs
++++ b/crates/siros-openid4vp/src/cbor/read.rs
+@@ -34 +34 @@ enum Start {
+-/// The lengths a reading admits.
++/// Encoding rules for the arguments of major types 0 through 6 (RFC 8949 §4.1).
+@@ -36,2 +36,2 @@ enum Start {
+-pub(super) enum Lengths {
+-    /// Definite and indefinite lengths.
++pub(super) enum Heads {
++    /// All well-formed heads, including non-preferred ones in signed structures.
+@@ -39,2 +39,2 @@ pub(super) enum Lengths {
+-    /// Definite lengths alone: additional information 31 is refused.
+-    Definite,
++    /// Definite lengths and the shortest integer, length and tag arguments.
++    Shortest,
+@@ -48 +48 @@ pub(super) struct Reader<'b> {
+-    lengths: Lengths,
++    heads: Heads,
+@@ -52,2 +52,2 @@ impl<'b> Reader<'b> {
+-    /// A reading of `bytes` that nests at most `depth` levels and admits `lengths`.
+-    pub(super) fn new(bytes: &'b [u8], depth: usize, lengths: Lengths) -> Self {
++    /// A reading of `bytes` that nests at most `depth` levels and admits `heads`.
++    pub(super) fn new(bytes: &'b [u8], depth: usize, heads: Heads) -> Self {
+@@ -58 +58 @@ impl<'b> Reader<'b> {
+-            lengths,
++            heads,
+@@ -110 +110 @@ impl<'b> Reader<'b> {
+-        Ok(Argument::Definite(match info {
++        let value = match info {
+@@ -116 +116 @@ impl<'b> Reader<'b> {
+-            31 if self.lengths == Lengths::Any => return Ok(Argument::Indefinite),
++            31 if self.heads == Heads::Any => return Ok(Argument::Indefinite),
+@@ -119 +119,9 @@ impl<'b> Reader<'b> {
+-        }))
++        };
++        // RFC 8949 §4.2.1 requires preferred arguments even in nested items. Check
++        // the head before allocating or reading its contents. Major type 7 has
++        // separate rules in `other`, including §3.3's ban on two-byte simple
++        // values below 32.
++        if self.heads == Heads::Shortest && info != super::preferred_info(value) {
++            return Err(CborError::NonShortest { at });
++        }
++        Ok(Argument::Definite(value))
+@@ -216 +224 @@ impl<'b> Reader<'b> {
+-            31 if self.lengths == Lengths::Definite => return Err(CborError::Indefinite { at }),
++            31 if self.heads == Heads::Shortest => return Err(CborError::Indefinite { at }),
+diff --git a/crates/siros-openid4vp/src/cbor/written.rs b/crates/siros-openid4vp/src/cbor/written.rs
+index 2adb0e7..96c5f08 100644
+--- a/crates/siros-openid4vp/src/cbor/written.rs
++++ b/crates/siros-openid4vp/src/cbor/written.rs
+@@ -5 +5 @@
+-use super::read::Lengths;
++use super::read::Heads;
+@@ -46 +46 @@ impl<'b> Written<'b> {
+-        let mut reader = reader(bytes, MAX_DEPTH, Lengths::Any)?;
++        let mut reader = reader(bytes, MAX_DEPTH, Heads::Any)?;
+diff --git a/crates/siros-zkp-catalogues/src/pattern/present.rs b/crates/siros-zkp-catalogues/src/pattern/present.rs
+index c6161f2..7db4987 100644
+--- a/crates/siros-zkp-catalogues/src/pattern/present.rs
++++ b/crates/siros-zkp-catalogues/src/pattern/present.rs
+@@ -87 +87 @@ impl<R: Rulebook + ?Sized> Prepared<R> {
+-            verifier_input,
++            verifier_input: Some(verifier_input),
+diff --git a/crates/siros-zkp-catalogues/src/pattern/verify.rs b/crates/siros-zkp-catalogues/src/pattern/verify.rs
+index 21ca0c0..1fcfe74 100644
+--- a/crates/siros-zkp-catalogues/src/pattern/verify.rs
++++ b/crates/siros-zkp-catalogues/src/pattern/verify.rs
+@@ -168 +168 @@ pub fn verify<R: Rulebook + ?Sized>(
+-        verifier_input: R::verifier_input(pseudonym_item.pseudonym, &input.session.verifier_id),
++        verifier_input: Some(R::verifier_input(pseudonym_item.pseudonym, &input.session.verifier_id)),
+diff --git a/crates/siros-zkp-catalogues/src/prover.rs b/crates/siros-zkp-catalogues/src/prover.rs
+index aa9a6dc..10012a1 100644
+--- a/crates/siros-zkp-catalogues/src/prover.rs
++++ b/crates/siros-zkp-catalogues/src/prover.rs
+@@ -50 +50 @@ pub struct Statement<S> {
+-    pub verifier_input: VerifierInput,
++    pub verifier_input: Option<VerifierInput>,
+@@ -215,0 +216,13 @@ pub trait ProofVerifier<S> {
++    /// Verifies an assertion-only proof. A pseudonym verifier cannot answer it.
++    ///
++    /// # Errors
++    ///
++    /// [`ProofFailure`]: why the proof is refused.
++    fn verify_age(
++        &self,
++        _statement: &Statement<S>,
++        _zk_proof: &ZkProof,
++    ) -> Result<(), ProofFailure> {
++        Err(ProofFailure::PublicInput)
++    }
++
+diff --git a/crates/siros-zkp-catalogues/src/system.rs b/crates/siros-zkp-catalogues/src/system.rs
+index ab329cd..6049498 100644
+--- a/crates/siros-zkp-catalogues/src/system.rs
++++ b/crates/siros-zkp-catalogues/src/system.rs
+@@ -24 +24 @@ const V07_ID: SystemId = SystemId::from_static(
+-    "urn:circuits:sha256:218a72dea317cfcde2e715860e6b3a5dda2c67260f4cf9e8311c62ef900c34bd",
++    "urn:circuits:sha256:b2cf49f1575fdee4abb06eb03434cd88cb8651f6ad867aaa6a1f815e5b0b9189",
+@@ -29 +29 @@ const V07_ITEM_ID: SystemId = SystemId::from_static(
+-    "urn:circuits:sha256:8f4da4177413586c2c54fe0ec358fb2b3ae8dc83c5d4ffd8453066a62cb6c173",
++    "urn:circuits:sha256:f6a51c4645deec9a7bb732bd73ea5424557aaf9b6efd34cec5c0f1b61b7801ae",
+@@ -31,0 +32,6 @@ const LONGFELLOW_BACKENDS: &[ProofBackend] = &[ProofBackend::from_static("longfe
++const COMPACT_BACKENDS: &[ProofBackend] = &[ProofBackend::from_static(
++    "longfellow-libzk-v2-compact-experimental",
++)];
++const ITEM_BACKENDS: &[ProofBackend] = &[ProofBackend::from_static(
++    "longfellow-libzk-v2-experimental",
++)];
+@@ -41,2 +47 @@ pub enum NymAuthSystem {
+-    /// `urn:circuits:sha256:218a72…` on `longfellow-libzk-v1`: nym_auth 0.7's decoy-digest
+-    /// layout (`systems/longfellow-nym_auth-0.7.md`).
++    /// Experimental nym_auth 0.7 decoy-digest layout on Longfellow v2.
+@@ -44,2 +49 @@ pub enum NymAuthSystem {
+-    /// `urn:circuits:sha256:8f4da4…` on `longfellow-libzk-v1`: nym_auth 0.7's item layout
+-    /// (`systems/longfellow-nym_auth-0.7-item.md`).
++    /// Experimental nym_auth 0.7 item layout on a dedicated Longfellow v2 circuit.
+@@ -46,0 +51,4 @@ pub enum NymAuthSystem {
++    /// Experimental fixed-layout SSC age assertion, no pseudonym.
++    LongfellowV07Age,
++    /// Experimental item SSC age assertion, no pseudonym or psc input.
++    LongfellowV07ItemAge,
+@@ -54,0 +63,4 @@ pub enum Unsupported {
++    /// An age-only circuit requires exactly one assertion without a return handle.
++    AgeOnly,
++    /// nym_auth 0.7 forbids an assertion return handle.
++    AgeReturn,
+@@ -68,0 +81,2 @@ impl Unsupported {
++            Self::AgeOnly => "age_only",
++            Self::AgeReturn => "age_return",
+@@ -134 +148 @@ pub static V07_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-        len: 152_142,
++        len: 66796,
+@@ -136,3 +150,3 @@ pub static V07_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-            0x21, 0x8a, 0x72, 0xde, 0xa3, 0x17, 0xcf, 0xcd, 0xe2, 0xe7, 0x15, 0x86, 0x0e, 0x6b,
+-            0x3a, 0x5d, 0xda, 0x2c, 0x67, 0x26, 0x0f, 0x4c, 0xf9, 0xe8, 0x31, 0x1c, 0x62, 0xef,
+-            0x90, 0x0c, 0x34, 0xbd,
++            0xb2, 0xcf, 0x49, 0xf1, 0x57, 0x5f, 0xde, 0xe4, 0xab, 0xb0, 0x6e, 0xb0, 0x34, 0x34,
++            0xcd, 0x88, 0xcb, 0x86, 0x51, 0xf6, 0xad, 0x86, 0x7a, 0xaa, 0x6a, 0x1f, 0x81, 0x5e,
++            0x5b, 0x0b, 0x91, 0x89,
+@@ -143 +157 @@ pub static V07_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-        len: 564_732,
++        len: 276536,
+@@ -145,3 +159,3 @@ pub static V07_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-            0x77, 0x4c, 0x68, 0x84, 0x21, 0x01, 0x7c, 0x64, 0xcf, 0x47, 0x37, 0x1b, 0x5a, 0x6e,
+-            0x59, 0xb0, 0x55, 0xbb, 0xc1, 0x02, 0x7d, 0xf4, 0x9a, 0xc4, 0x1c, 0x1a, 0x00, 0x2d,
+-            0x18, 0x83, 0xf3, 0x29,
++            0xc1, 0x57, 0x0b, 0x83, 0x1a, 0x54, 0x4d, 0x60, 0xb9, 0x0f, 0x71, 0x54, 0x87, 0x2b,
++            0x16, 0xf9, 0xa7, 0x0e, 0xaf, 0x3d, 0x5f, 0x7f, 0x1a, 0x41, 0x1a, 0x56, 0xd5, 0xd4,
++            0x24, 0x64, 0xcd, 0xe3,
+@@ -152,3 +166 @@ pub static V07_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-/// The signature circuit of nym_auth 0.7, over P-256's base field: the `sig` entry of both
+-/// archives (`systems/longfellow-nym_auth-0.7.md` and `systems/longfellow-nym_auth-0.7-item.md`,
+-/// Section 8).
++/// The compact v1 signature circuit over P-256.
+@@ -222,3 +234 @@ pub static V07_ARCHIVE: ArchivePin = ArchivePin {
+-/// The artifact of `systems/longfellow-nym_auth-0.7-item.md`, Section 8:
+-/// `nym_auth_mdoc_v07_item.lfa2.zst`, one zstd frame of the LFA2 archive of the item-layout
+-/// circuits, and the archive it decompresses to.
++/// Experimental 16 + 3 + 3 item archive, containing the v2 hash and signature circuits.
+@@ -228 +238 @@ pub static V07_ITEM_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-        len: 2_579_703,
++        len: 79_801,
+@@ -230,3 +240,3 @@ pub static V07_ITEM_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-            0x8f, 0x4d, 0xa4, 0x17, 0x74, 0x13, 0x58, 0x6c, 0x2c, 0x54, 0xfe, 0x0e, 0xc3, 0x58,
+-            0xfb, 0x2b, 0x3a, 0xe8, 0xdc, 0x83, 0xc5, 0xd4, 0xff, 0xd8, 0x45, 0x30, 0x66, 0xa6,
+-            0x2c, 0xb6, 0xc1, 0x73,
++            0xf6, 0xa5, 0x1c, 0x46, 0x45, 0xde, 0xec, 0x9a, 0x7b, 0xb7, 0x32, 0xbd, 0x73, 0xea,
++            0x54, 0x24, 0x55, 0x7a, 0xaf, 0x9b, 0x6e, 0xfd, 0x34, 0xce, 0xc5, 0xc0, 0xf1, 0xb6,
++            0x1b, 0x78, 0x01, 0xae,
+@@ -237 +247 @@ pub static V07_ITEM_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-        len: 13_536_811,
++        len: 376_491,
+@@ -239,3 +249,3 @@ pub static V07_ITEM_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-            0x71, 0x03, 0x28, 0x58, 0x96, 0x5f, 0xf5, 0x11, 0x1f, 0xad, 0xac, 0x20, 0xbf, 0x22,
+-            0x69, 0x79, 0x48, 0xd0, 0x1a, 0xa5, 0xc2, 0xb1, 0xd0, 0xae, 0xfe, 0x06, 0x54, 0xe6,
+-            0x08, 0xe0, 0x6a, 0xa6,
++            0xba, 0xfd, 0x1f, 0xa5, 0x50, 0x22, 0x34, 0xf0, 0x31, 0x07, 0x66, 0x68, 0xef, 0xa8,
++            0x4c, 0x6d, 0x56, 0xe2, 0x5d, 0xab, 0x6a, 0xd6, 0xcf, 0xa2, 0x07, 0x7e, 0xb6, 0x37,
++            0xfd, 0xe8, 0xdc, 0xc3,
+@@ -246,35 +256,48 @@ pub static V07_ITEM_ARTIFACT: CircuitArtifact = CircuitArtifact {
+-/// The archive of [`V07_ITEM_ARTIFACT`]: `systems/longfellow-nym_auth-0.7-item.md`, Section 8.
+-pub static V07_ITEM_ARCHIVE: ArchivePin = ArchivePin {
+-    created_at: "2026-12-09T00:00:00Z",
+-    author: "SIROS Foundation",
+-    generator: "nym-auth-zk-v07-item circuits v1",
+-    combined_id: [
+-        0xa6, 0x65, 0x7f, 0x63, 0x9c, 0xfb, 0xf9, 0x6c, 0x07, 0x98, 0x01, 0x8f, 0xde, 0xca, 0x8a,
+-        0x21, 0x97, 0x99, 0xa8, 0xf0, 0xfa, 0x6a, 0x96, 0xbb, 0xbd, 0x71, 0xf0, 0xbf, 0x28, 0x66,
+-        0x02, 0x0d,
+-    ],
+-    entries: [
+-        EntryPin {
+-            offset: 538,
+-            field: CircuitField::Gf2_128,
+-            circuit_id: [
+-                0xa1, 0xa0, 0x2a, 0x21, 0x52, 0x7a, 0xc5, 0x43, 0x5d, 0xec, 0x29, 0x68, 0x42, 0x08,
+-                0x4c, 0x92, 0x5d, 0xd2, 0x7f, 0x39, 0xe9, 0xb3, 0x96, 0x91, 0x1a, 0x8c, 0xa0, 0xd2,
+-                0x1b, 0x9b, 0xda, 0x52,
+-            ],
+-            lfc2: ArtifactPin {
+-                name: "hash",
+-                len: 13_461_468,
+-                sha256: [
+-                    0x2a, 0xc1, 0x0d, 0x2e, 0xf3, 0x4f, 0x2e, 0x7d, 0x49, 0xd5, 0x35, 0xe7, 0xb6,
+-                    0x63, 0x72, 0xe1, 0x6c, 0xd8, 0xe4, 0xcc, 0x46, 0x18, 0x7e, 0xf9, 0xc8, 0xc9,
+-                    0x2e, 0x59, 0x7b, 0x29, 0xcf, 0x4d,
+-                ],
+-            },
+-            inputs: 271_316,
+-            public_inputs: 267,
+-            subfield_boundary: 270_956,
+-            layers: 16,
+-        },
+-        sig_entry(13_462_006),
+-    ],
++const V07_AGE_ID: SystemId = SystemId::from_static(
++    "urn:circuits:sha256:ef7ae2c57e7ef77de1ad0d40ce9187ccaf16dc350999bcfc256ed29a3aaf7968",
++);
++/// Age-only SSC archive, pinned separately from the pseudonym circuit.
++pub static V07_AGE_ARTIFACT: CircuitArtifact = CircuitArtifact {
++    compressed: ArtifactPin {
++        name: "nym_auth_mdoc_v07_age.lfa2.zst",
++        len: 64202,
++        sha256: [
++            0xef, 0x7a, 0xe2, 0xc5, 0x7e, 0x7e, 0xf7, 0x7d, 0xe1, 0xad, 0x0d, 0x40, 0xce, 0x91,
++            0x87, 0xcc, 0xaf, 0x16, 0xdc, 0x35, 0x09, 0x99, 0xbc, 0xfc, 0x25, 0x6e, 0xd2, 0x9a,
++            0x3a, 0xaf, 0x79, 0x68,
++        ],
++    },
++    content: ArtifactPin {
++        name: "nym_auth_mdoc_v07_age.lfa2.zst, decompressed",
++        len: 268636,
++        sha256: [
++            0xbe, 0xf4, 0x80, 0x24, 0x5c, 0x77, 0x72, 0xb2, 0xda, 0x4f, 0x0d, 0x2b, 0x87, 0x24,
++            0xaa, 0x49, 0xdd, 0x88, 0x50, 0x6e, 0x89, 0x07, 0xc9, 0x3f, 0xb0, 0xfc, 0x99, 0xad,
++            0x65, 0xf2, 0x39, 0xad,
++        ],
++    },
++};
++
++const V07_ITEM_AGE_ID: SystemId = SystemId::from_static(
++    "urn:circuits:sha256:17e4c05a89aa516a6979fc51ed55763499dce8ad35b99cb5083d201ca642e570",
++);
++/// Age-only SSC archive, pinned separately from the pseudonym circuit.
++pub static V07_ITEM_AGE_ARTIFACT: CircuitArtifact = CircuitArtifact {
++    compressed: ArtifactPin {
++        name: "nym_auth_mdoc_v07_item_age.lfa2.zst",
++        len: 74861,
++        sha256: [
++            0x17, 0xe4, 0xc0, 0x5a, 0x89, 0xaa, 0x51, 0x6a, 0x69, 0x79, 0xfc, 0x51, 0xed, 0x55,
++            0x76, 0x34, 0x99, 0xdc, 0xe8, 0xad, 0x35, 0xb9, 0x9c, 0xb5, 0x08, 0x3d, 0x20, 0x1c,
++            0xa6, 0x42, 0xe5, 0x70,
++        ],
++    },
++    content: ArtifactPin {
++        name: "nym_auth_mdoc_v07_item_age.lfa2.zst, decompressed",
++        len: 356322,
++        sha256: [
++            0xfa, 0xdd, 0xb2, 0x44, 0x6c, 0x84, 0x17, 0x87, 0xb1, 0xfe, 0x4a, 0xe2, 0xd7, 0xca,
++            0x16, 0xf8, 0x79, 0x80, 0x55, 0xbe, 0x4a, 0x9b, 0x2a, 0x43, 0x25, 0xa3, 0x9a, 0xcd,
++            0x75, 0x25, 0xcc, 0x22,
++        ],
++    },
+@@ -285 +308 @@ impl NymAuthSystem {
+-    pub const ALL: [Self; 4] = [
++    pub const ALL: [Self; 6] = [
+@@ -289,0 +313,2 @@ impl NymAuthSystem {
++        Self::LongfellowV07Age,
++        Self::LongfellowV07ItemAge,
+@@ -291,0 +317,6 @@ impl NymAuthSystem {
++    /// Whether this proof establishes only a birth-date assertion on the BSC opening.
++    #[must_use]
++    pub const fn age_only(self) -> bool {
++        matches!(self, Self::LongfellowV07Age | Self::LongfellowV07ItemAge)
++    }
++
+@@ -299,0 +331,2 @@ impl NymAuthSystem {
++            Self::LongfellowV07Age => V07_AGE_ID,
++            Self::LongfellowV07ItemAge => V07_ITEM_AGE_ID,
+@@ -313,3 +346,3 @@ impl NymAuthSystem {
+-            Self::LongfellowV1 | Self::LongfellowV07 | Self::LongfellowV07Item => {
+-                LONGFELLOW_BACKENDS
+-            }
++            Self::LongfellowV1 => LONGFELLOW_BACKENDS,
++            Self::LongfellowV07 | Self::LongfellowV07Age => COMPACT_BACKENDS,
++            Self::LongfellowV07Item | Self::LongfellowV07ItemAge => ITEM_BACKENDS,
+@@ -336,5 +369 @@ impl NymAuthSystem {
+-        match self {
+-            Self::LongfellowV1 | Self::VegaV1 | Self::LongfellowV07 | Self::LongfellowV07Item => {
+-                CircuitCurves::P256
+-            }
+-        }
++        CircuitCurves::P256
+@@ -369,5 +398 @@ impl NymAuthSystem {
+-        match self {
+-            Self::LongfellowV1 | Self::VegaV1 | Self::LongfellowV07 | Self::LongfellowV07Item => {
+-                (Date::FIRST, Date::LAST)
+-            }
+-        }
++        (Date::FIRST, Date::LAST)
+@@ -378 +403 @@ impl NymAuthSystem {
+-    pub fn prf(self) -> Prf {
++    pub fn prf(self) -> Option<Prf> {
+@@ -380,2 +405,3 @@ impl NymAuthSystem {
+-            Self::LongfellowV1 | Self::VegaV1 => Prf::Sha256,
+-            Self::LongfellowV07 | Self::LongfellowV07Item => Prf::Aes128,
++            Self::LongfellowV1 | Self::VegaV1 => Some(Prf::Sha256),
++            Self::LongfellowV07 | Self::LongfellowV07Item => Some(Prf::Aes128),
++            Self::LongfellowV07Age | Self::LongfellowV07ItemAge => None,
+@@ -391,0 +418,2 @@ impl NymAuthSystem {
++            Self::LongfellowV07Age => &V07_AGE_ARTIFACT,
++            Self::LongfellowV07ItemAge => &V07_ITEM_AGE_ARTIFACT,
+@@ -395,2 +423 @@ impl NymAuthSystem {
+-    /// The table of the LFA2 archive that the artifact decompresses to (Section 8); `None` for
+-    /// an artifact of another format.
++    /// The v1 LFC2 table, where applicable. The v2 loader checks its own LFC3 entries.
+@@ -399,5 +426 @@ impl NymAuthSystem {
+-        match self {
+-            Self::LongfellowV1 | Self::VegaV1 => None,
+-            Self::LongfellowV07 => Some(&V07_ARCHIVE),
+-            Self::LongfellowV07Item => Some(&V07_ITEM_ARCHIVE),
+-        }
++        None
+@@ -410 +433,5 @@ impl NymAuthSystem {
+-            Self::LongfellowV1 | Self::LongfellowV07 | Self::LongfellowV07Item => None,
++            Self::LongfellowV1
++            | Self::LongfellowV07
++            | Self::LongfellowV07Item
++            | Self::LongfellowV07Age
++            | Self::LongfellowV07ItemAge => None,
+@@ -434,6 +461,16 @@ impl NymAuthSystem {
+-        let pseudonym = items
+-            .into_iter()
+-            .find_map(Item::pseudonym)
+-            .ok_or(Unsupported::NoPseudonym)?;
+-        if *pseudonym.config() != Config::KnownOffenderMatchingSsc {
+-            return Err(Unsupported::Config);
++        let mut pseudonym = None;
++        let mut assertions = 0;
++        for item in items {
++            match item {
++                Item::Pseudonym {
++                    pseudonym: item, ..
++                } => pseudonym = Some(item),
++                Item::AgeCheck { ret, .. } => {
++                    // nym_auth 0.7, Function catalogue: assertions have no
++                    // return handle. Preserve the legacy v1 response format.
++                    if ret.is_some() && !matches!(self, Self::LongfellowV1 | Self::VegaV1) {
++                        return Err(Unsupported::AgeReturn);
++                    }
++                    assertions += 1;
++                }
++            }
+@@ -441,2 +478,10 @@ impl NymAuthSystem {
+-        if pseudonym.prf() != self.prf() {
+-            return Err(Unsupported::Prf);
++        if let Some(prf) = self.prf() {
++            let pseudonym = pseudonym.ok_or(Unsupported::NoPseudonym)?;
++            if *pseudonym.config() != Config::KnownOffenderMatchingSsc {
++                return Err(Unsupported::Config);
++            }
++            if pseudonym.prf() != prf {
++                return Err(Unsupported::Prf);
++            }
++        } else if pseudonym.is_some() || assertions != 1 {
++            return Err(Unsupported::AgeOnly);
+@@ -466,5 +511,9 @@ impl siros_zkp_req::System for NymAuthSystem {
+-            Self::LongfellowV1 | Self::VegaV1 | Self::LongfellowV07 => matches!(
+-                credential_type,
+-                CredentialType::MsoMdoc { doctype } if doctype.as_str() == MDOC_DOCTYPE
+-            ),
+-            Self::LongfellowV07Item => matches!(credential_type, CredentialType::MsoMdoc { .. }),
++            Self::LongfellowV1 | Self::VegaV1 | Self::LongfellowV07 | Self::LongfellowV07Age => {
++                matches!(
++                    credential_type,
++                    CredentialType::MsoMdoc { doctype } if doctype.as_str() == MDOC_DOCTYPE
++                )
++            }
++            Self::LongfellowV07Item | Self::LongfellowV07ItemAge => {
++                matches!(credential_type, CredentialType::MsoMdoc { .. })
++            }
+diff --git a/crates/siros-zkp-catalogues/src/verify.rs b/crates/siros-zkp-catalogues/src/verify.rs
+index a387f49..11315a3 100644
+--- a/crates/siros-zkp-catalogues/src/verify.rs
++++ b/crates/siros-zkp-catalogues/src/verify.rs
+@@ -142,0 +143,3 @@ pub enum IssuerKeySetError {
++    /// The issuer differs from the certificate approved by the verifier's trust policy.
++    #[error("the issuer is not the approved document signer")]
++    Unapproved,
+@@ -219 +222 @@ pub struct CheckedPresentation {
+-    pseudonym: PseudonymValue,
++    pseudonym: Option<PseudonymValue>,
+@@ -222,0 +226,30 @@ pub struct CheckedPresentation {
++impl CheckedPresentation {
++    /// The complete document signer certificate to evaluate under the verifier's issuer policy.
++    /// The certificate and all other fields remain unverified at this stage.
++    #[must_use]
++    pub fn issuer_der(&self) -> &[u8] {
++        self.signer.certificate().der()
++    }
++
++    /// The circuit selected from the verifier's offer.
++    #[must_use]
++    pub fn system(&self) -> NymAuthSystem {
++        self.system
++    }
++
++    /// Whether the selected option contains an age assertion. As with all
++    /// presented claims, act on it only after successful proof verification.
++    #[must_use]
++    pub fn asserts_age(&self) -> bool {
++        self.query
++            .option_items(&self.option)
++            .any(|(_, item)| item.age_check().is_some())
++    }
++
++    /// The presented clock value, prior to tolerance and proof checks.
++    #[must_use]
++    pub fn proof_time(&self) -> DateTime {
++        self.proof_time
++    }
++}
++
+@@ -242,0 +276,3 @@ pub fn check_presentation(
++    if !siros_zkp_req::System::proves_over(&system, query.query().credential_type()) {
++        return Err(Rejection::Request(OwnQueryFault::OtherType));
++    }
+@@ -255 +291,3 @@ pub fn check_presentation(
+-    let pseudonym_item = query
++    // own_bounds checks system support for exactly this option. Only the
++    // dedicated age-only systems admit a missing pseudonym.
++    let pseudonym = query
+@@ -257,2 +295,2 @@ pub fn check_presentation(
+-        .ok_or(Rejection::Unsupported(Unsupported::NoPseudonym))?;
+-    let pseudonym = pseudonym_result(pseudonym_item, &presentation)?;
++        .map(|item| pseudonym_result(item, &presentation))
++        .transpose()?;
+@@ -279,0 +318,41 @@ pub fn verify(
++) -> Result<Verified<NymAuthSystem>, Rejection> {
++    verify_with(input, verifier, |checked| {
++        let chain = IssuerChain::new(checked.signer.certificate().clone(), Vec::new());
++        let now = u64::try_from(input.now.unix())
++            .map(Timestamp)
++            .map_err(|_| Rejection::Clock)?;
++        chain
++            .validate_path(input.trust_anchors, now)
++            .map(drop)
++            .map_err(|refusal| Rejection::IssuerKeySet(IssuerKeySetError::Untrusted(refusal)))
++    })
++}
++
++/// Verifies against one externally approved Document Signer certificate.
++///
++/// The verifier must have independently authorized `approved_der` for the
++/// requested credential, including certificate validity and trust policy.
++/// This mode compares the full DER leaf instead of using `input.trust_anchors`.
++/// Never pass through untrusted bytes from [`CheckedPresentation::issuer_der`]
++/// without evaluating them first.
++///
++/// # Errors
++///
++/// [`Rejection`]: wrong certificate or any failed presentation or proof check.
++pub fn verify_for_issuer(
++    input: &VerifyInput<'_>,
++    verifier: &dyn ProofVerifier<NymAuthSystem>,
++    approved_der: &[u8],
++) -> Result<Verified<NymAuthSystem>, Rejection> {
++    verify_with(input, verifier, |checked| {
++        if checked.issuer_der() != approved_der {
++            return Err(Rejection::IssuerKeySet(IssuerKeySetError::Unapproved));
++        }
++        Ok(())
++    })
++}
++
++fn verify_with(
++    input: &VerifyInput<'_>,
++    verifier: &dyn ProofVerifier<NymAuthSystem>,
++    approve: impl FnOnce(&CheckedPresentation) -> Result<(), Rejection>,
+@@ -285,8 +364 @@ pub fn verify(
+-    let chain = IssuerChain::new(checked.signer.certificate().clone(), Vec::new());
+-    let now = u64::try_from(input.now.unix())
+-        .map(Timestamp)
+-        .map_err(|_| Rejection::Clock)?;
+-    chain
+-        .validate_path(input.trust_anchors, now)
+-        .map(drop)
+-        .map_err(|refusal| Rejection::IssuerKeySet(IssuerKeySetError::Untrusted(refusal)))?;
++    approve(&checked)?;
+@@ -297,4 +369 @@ pub fn verify(
+-    let pseudonym_item = checked
+-        .query
+-        .option_pseudonym(&checked.option)
+-        .ok_or(Rejection::Unsupported(Unsupported::NoPseudonym))?;
++    let pseudonym_item = checked.query.option_pseudonym(&checked.option);
+@@ -319,4 +388,2 @@ pub fn verify(
+-        verifier_input: verifier_input(
+-            pseudonym_item.pseudonym.config(),
+-            &input.session.verifier_id,
+-        ),
++        verifier_input: pseudonym_item
++            .map(|item| verifier_input(item.pseudonym.config(), &input.session.verifier_id)),
+@@ -326,3 +393,6 @@ pub fn verify(
+-    verifier
+-        .verify(&statement, &checked.pseudonym, &checked.zk_proof)
+-        .map_err(Rejection::Proof)?;
++    match (checked.system.age_only(), checked.pseudonym.as_ref()) {
++        (true, None) => verifier.verify_age(&statement, &checked.zk_proof),
++        (false, Some(pseudonym)) => verifier.verify(&statement, pseudonym, &checked.zk_proof),
++        _ => Err(ProofFailure::PublicInput),
++    }
++    .map_err(Rejection::Proof)?;
+diff --git a/crates/siros-zkp-req/src/presentation.rs b/crates/siros-zkp-req/src/presentation.rs
+index f41314e..696e197 100644
+--- a/crates/siros-zkp-req/src/presentation.rs
++++ b/crates/siros-zkp-req/src/presentation.rs
+@@ -53,0 +54,3 @@ pub enum Unsupported {
++    /// RFC 8949 §4.2.1 requires the shortest integer, length and tag arguments.
++    #[error("an argument that is not in its shortest form")]
++    NonShortest,
+@@ -66,2 +69,2 @@ pub enum Unsupported {
+-/// Why bytes are no CBOR item the presentation's reader accepts: one item with definite lengths
+-/// and no float, each map key once, nested at most [`MAX_DEPTH`] levels, nothing after it. The
++/// The reader accepts one item with shortest arguments and definite lengths, no float,
++/// each map key once, nested at most [`MAX_DEPTH`] levels, with nothing after it. The
+@@ -123,0 +127 @@ pub fn read_item(bytes: &[u8]) -> Result<Value, CborFault> {
++        CborError::NonShortest { .. } => CborFault::Unsupported(Unsupported::NonShortest),

@@ -1002,6 +1002,29 @@ build-verifier-zknative: bbs-native-lib-ensure zk-native-lib-ensure zk-native-li
 		$(LDFLAGS_DYNAMIC) ./cmd/verifier/
 	@echo "Run with: LD_LIBRARY_PATH=$(ZKNATIVE_LD_PATH) ./bin/$(NAME)_verifier-zknative"
 
+# Build the pinned verifier by default. NYMV2_ROOT selects a local wallet source kit.
+# NYMV2_BUNDLE=0 leaves the four checked circuit archives outside the binary.
+NYMV2_ROOT ?=
+NYMV2_BUNDLE ?= 1
+NYMV2_TAGS = nymv2$(if $(filter 1,$(NYMV2_BUNDLE)), nymv2bundle)
+NYMV2_TARGET ?= $(CURDIR)/bin/nymv2-target
+
+.PHONY: nymv2-lib build-verifier-nymv2 test-nymv2
+nymv2-lib: _check-native-host
+ifneq ($(strip $(NYMV2_ROOT)),)
+	cd "$(NYMV2_ROOT)/wallet/proving" && cargo build --locked --release -p siros-nym-v2 --target-dir "$(abspath $(NYMV2_TARGET))"
+else
+	./internal/nymauth/v2/build.sh "$(abspath $(NYMV2_TARGET))"
+endif
+	@mkdir -p bin
+	cp "$(NYMV2_TARGET)/release/libsiros_nym_v2.a" bin/libsiros_nym_v2.a
+
+build-verifier-nymv2: nymv2-lib ## Build the native experimental v2 verifier (NYMV2_BUNDLE=0 for sidecars)
+	$(CGO_ENABLED_DYNAMIC) go build -tags "$(NYMV2_TAGS)" $(LDFLAGS_DYNAMIC) -o bin/$(NAME)_verifier-nymv2 ./cmd/verifier/
+
+test-nymv2: nymv2-lib ## Exercise the Wasm fixtures and verifier integration
+	$(CGO_ENABLED_DYNAMIC) go test -count=1 -tags "$(NYMV2_TAGS)" ./pkg/nymv2 ./internal/nymauth/circuits ./internal/verifier/apiv1 ./internal/configuration ./pkg/openid4vp
+
 build-zkvegaverifyworker: bbs-native-lib-ensure zk-native-lib-vega-ensure ## Build the isolated Vega ZK-verify subprocess worker
 	$(info Building zkvegaverifyworker)
 	$(CGO_ENABLED_DYNAMIC) GOOS=$(BUILD_OS) GOARCH=$(BUILD_ARCH) \

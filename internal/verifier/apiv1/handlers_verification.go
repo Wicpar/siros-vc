@@ -701,6 +701,8 @@ const (
 	// FormatMDocZK represents a zero-knowledge-proof presentation of an
 	// ISO/IEC 18013-5 mDOC credential (mso_mdoc_zk) - see pkg/mdoc/zk*.go.
 	FormatMDocZK CredentialFormat = "mso_mdoc_zk"
+	// FormatZkpReq carries flat function results, including age_check.
+	FormatZkpReq CredentialFormat = openid4vp.FormatZkpReq
 	// FormatVC20 represents a W3C VC 2.0 Data Integrity credential or
 	// presentation (ldp_vc / vc+ld+json), carried as JSON-LD.
 	FormatVC20 CredentialFormat = "ldp_vc"
@@ -1111,6 +1113,9 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 				return nil, nil, nil, err
 			}
 			scopeFormats[scope] = FormatMDocZK
+			if c.nymV2 != nil {
+				scopeFormats[scope] = FormatZkpReq
+			}
 			scopeCredentials[scope] = append(scopeCredentials[scope], credentials...)
 			continue
 		}

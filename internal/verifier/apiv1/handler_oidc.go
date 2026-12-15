@@ -946,7 +946,12 @@ func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) 
 	if vpResponse.VPToken == nil && vpToken != "" {
 		vpResponse.VPToken = map[string][]string{"_default": {vpToken}}
 	}
-	scopeCredentials, scopeFormats, presentedJTIs, err := c.verifyPresentedScopes(ctx, session, vpResponse, false)
+	walletSession, err := c.v2OIDCSession(session, encryptedVPToken != "")
+	if err != nil {
+		c.log.Error(err, "cannot resolve nym_auth v2 wallet session")
+		return nil, ErrInvalidVP
+	}
+	scopeCredentials, scopeFormats, presentedJTIs, err := c.verifyPresentedScopes(ctx, walletSession, vpResponse, false)
 	if err != nil {
 		c.log.Error(err, "presentation verification failed on the OIDC direct-post path", "state", state)
 		return nil, ErrInvalidVP
