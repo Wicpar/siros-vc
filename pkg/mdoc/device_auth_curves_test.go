@@ -177,9 +177,13 @@ func TestDeviceAuthRefusesAnotherKeysSignatureOnEveryCurve(t *testing.T) {
 
 // TestIssuerAndDeviceCurvesAreIndependent covers the mixed pair that
 // cose.go calls out: an issuer signing on one curve still receives mdocs
-// from devices holding keys on another. The document signer's certificate
-// chains to an IACA on the issuer's curve, and the device key is on its
-// own, including every combination where the two differ.
+// from devices holding keys on another.
+//
+// The issuer's MSO is really signed and really verified, not just used to
+// make a certificate. That is the half that matters for this fix: signing
+// an MSO goes through the same signPayload as device authentication, so
+// without an issuer signature on P-384 and P-521 the matrix below would
+// pass while issuer signing stayed broken.
 func TestIssuerAndDeviceCurvesAreIndependent(t *testing.T) {
 	for _, issuer := range mdocCurves {
 		for _, device := range mdocCurves {
@@ -196,21 +200,67 @@ func TestIssuerAndDeviceCurvesAreIndependent(t *testing.T) {
 				if err != nil {
 					t.Fatalf("generate device key: %v", err)
 				}
-
-				transcript := testTranscript(t)
-				doc, mso := deviceAuthFor(t, deviceKey, transcript)
-
-				verifier := verifierTrusting(t, iacaCert)
-				if err := verifier.VerifyDeviceAuth(doc, mso, transcript); err != nil {
-					t.Errorf("VerifyDeviceAuth() issuer %s / device %s: %v", issuer.name, device.name, err)
+				deviceCOSEKey, err := NewCOSEKeyFromECDSA(&deviceKey.PublicKey)
+				if err != nil {
+					t.Fatalf("device COSE key: %v", err)
 				}
 
-				// The document signer's chain is checked separately, since
-				// VerifyDeviceAuth does not look at it: a P-256 IACA signing
-				// a P-384 document signer, and the reverse, both have to
-				// verify for a deployment to mix them.
-				if err := verifier.verifyCertificateChain([]*x509.Certificate{dsCert, iacaCert}); err != nil {
-					t.Errorf("verifyCertificateChain() issuer %s: %v", issuer.name, err)
+				builder := NewMSOBuilder(DocType).
+					WithSigner(issuerKey, []*x509.Certificate{dsCert, iacaCert}).
+					WithDeviceKey(deviceCOSEKey).
+					WithValidity(time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
+				if err := builder.AddDataElement("org.iso.18013.5.1", "family_name", "Andersson"); err != nil {
+					t.Fatalf("AddDataElement: %v", err)
+				}
+
+				// Signing the MSO is the issuer-side use of signPayload.
+				signedMSO, nameSpaces, err := builder.Build()
+				if err != nil {
+					t.Fatalf("MSOBuilder.Build() with a %s issuer key: %v", issuer.name, err)
+				}
+
+				encoder, err := NewCBOREncoder()
+				if err != nil {
+					t.Fatalf("NewCBOREncoder: %v", err)
+				}
+				issuerAuthBytes, err := encoder.Marshal(signedMSO)
+				if err != nil {
+					t.Fatalf("marshal issuerAuth: %v", err)
+				}
+
+				elements := make(map[string][]any, len(nameSpaces))
+				for ns, items := range nameSpaces {
+					for _, item := range items {
+						elements[ns] = append(elements[ns], item)
+					}
+				}
+
+				verifier := verifierTrusting(t, iacaCert)
+
+				// And verifying it is the issuer-side counterpart. A broken
+				// ES384 or ES512 issuer signature fails here.
+				mso, _, err := verifier.VerifyIssuerSigned(&IssuerSignedMdoc{
+					NameSpaces: elements,
+					IssuerAuth: issuerAuthBytes,
+				}, DocType)
+				if err != nil {
+					t.Fatalf("VerifyIssuerSigned() with a %s issuer key: %v", issuer.name, err)
+				}
+
+				// The device authenticates against the MSO the issuer
+				// actually signed, rather than one assembled by the test.
+				transcript := testTranscript(t)
+				deviceSigned, err := NewDeviceAuthBuilder(DocType).
+					WithSessionTranscript(transcript).
+					WithDeviceKey(deviceKey).
+					Build()
+				if err != nil {
+					t.Fatalf("build device auth: %v", err)
+				}
+				doc := &DocumentMdoc{DocType: DocType, DeviceSigned: *deviceSigned}
+
+				if err := verifier.VerifyDeviceAuth(doc, mso, transcript); err != nil {
+					t.Errorf("VerifyDeviceAuth() issuer %s / device %s: %v", issuer.name, device.name, err)
 				}
 			})
 		}
