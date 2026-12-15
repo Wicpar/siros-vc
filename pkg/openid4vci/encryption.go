@@ -36,7 +36,7 @@ const (
 	MediaTypeJWT = "application/jwt"
 
 	// AlgECDHESA256KW is the only JWE key management algorithm vc performs.
-	// ECDH-ES with an AES-256 key wrap over P-256: it is what EUDI wallets
+	// ECDH-ES with an AES-256 key wrap: it is what EUDI wallets
 	// send, it is what the verifier already uses for JARM, and the key is
 	// small enough to live in an HSM slot.
 	AlgECDHESA256KW = "ECDH-ES+A256KW"
@@ -150,8 +150,8 @@ func NewCredentialEncryption(keys []crypto.PrivateKey, requestRequired, response
 		if ec == nil {
 			return nil, fmt.Errorf("credential encryption key %d: no public key", i)
 		}
-		if ec.Curve != elliptic.P256() {
-			return nil, fmt.Errorf("credential encryption key %d: want curve P-256, got %s", i, ec.Curve.Params().Name)
+		if err := checkECDHCurve(ec.Curve, fmt.Sprintf("credential encryption key %d", i)); err != nil {
+			return nil, err
 		}
 
 		pub, err := jwk.Import(ec)
@@ -378,7 +378,9 @@ func (e *CredentialEncryption) decryptECDHES(body []byte, headers jwe.Headers) (
 		return nil, refuse()
 	}
 
-	epk, err := ephemeralPublicKey(headers)
+	// The recipient key's curve is handed in so the epk can be required to
+	// match it BEFORE any agreement is attempted.
+	epk, err := ephemeralPublicKey(headers, key.PublicKey().Curve)
 	if err != nil {
 		return nil, refuse()
 	}
@@ -462,14 +464,15 @@ func (e *CredentialEncryption) decryptECDHES(body []byte, headers jwe.Headers) (
 	return plaintext, nil
 }
 
-// ephemeralPublicKey reads the epk header as a P-256 public key.
+// ephemeralPublicKey reads the epk header as an EC public key on want, the
+// curve of the key the request named.
 //
 // The *ecdh.PublicKey it returns is the validation: constructing one runs
 // the on-curve check, without which an invalid-curve attack recovers the
 // issuer's private key one agreement at a time. A key-agreement
 // implementation that forwards the point to an HSM has no later chance to
 // do this, so it happens once, here, for every key type.
-func ephemeralPublicKey(headers jwe.Headers) (*ecdh.PublicKey, error) {
+func ephemeralPublicKey(headers jwe.Headers, want elliptic.Curve) (*ecdh.PublicKey, error) {
 	epk, ok := headers.EphemeralPublicKey()
 	if !ok || epk == nil {
 		return nil, fmt.Errorf("no epk header")
@@ -481,9 +484,24 @@ func ephemeralPublicKey(headers jwe.Headers) (*ecdh.PublicKey, error) {
 	if err := jwk.Export(epk, &pub); err != nil {
 		return nil, fmt.Errorf("epk is not an EC public key: %w", err)
 	}
-	if pub.Curve != elliptic.P256() {
-		return nil, fmt.Errorf("epk is not on P-256")
+	// The epk must be on the SAME curve as the key it names, and that is
+	// checked here, before the key is touched.
+	//
+	// Letting a foreign-curve point through to fail inside ECDH would be a
+	// real weakness rather than an untidiness: an implementation that
+	// forwards the point to an HSM has already handed the token a point of
+	// the attacker's choosing, and an invalid-curve attack recovers the
+	// private key a few bits per agreement. Supporting more than one curve
+	// is exactly what makes this check load-bearing - with only P-256 it
+	// was implied.
+	if err := checkECDHCurve(want, "key agreement key"); err != nil {
+		return nil, err
 	}
+	if pub.Curve != want {
+		return nil, fmt.Errorf("epk is on %s, but the key it names is on %s", pub.Curve.Params().Name, want.Params().Name)
+	}
+	// Constructing the *ecdh.PublicKey is the on-curve check; see this
+	// function's doc comment.
 	return pub.ECDH()
 }
 
@@ -622,10 +640,11 @@ func (p *CredentialResponseEncryption) recipientKey() (jwk.Key, jwa.KeyEncryptio
 			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must be an EC public key for %s, got kty %q", AlgECDHESA256KW, key.KeyType()),
 		}
 	}
-	if crv, ok := ec.Crv(); !ok || crv != jwa.P256() {
+	crv, ok := ec.Crv()
+	if !ok || !supportedJWACurve(crv) {
 		return nil, empty, &Error{
 			Err:              ErrInvalidEncryptionParameters,
-			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must use curve %s, got %q", jwa.P256(), crv),
+			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must use one of %s, got %q", supportedJWACurveNames(), crv),
 		}
 	}
 

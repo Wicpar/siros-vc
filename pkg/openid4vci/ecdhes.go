@@ -7,7 +7,44 @@ import (
 	"crypto/elliptic"
 	"encoding/binary"
 	"fmt"
+	"strings"
+
+	"github.com/lestrrat-go/jwx/v3/jwa"
 )
+
+// SupportedECDHCurves are the curves this Credential Issuer will perform
+// ECDH-ES over, in the order a caller should prefer them.
+//
+// All three are NIST prime curves that crypto/ecdh implements, and
+// ECDH-ES+A256KW is defined over the agreed secret regardless of which one
+// produced it (RFC 7518 §4.6): the Concat KDF takes Z of whatever length and
+// emits the 256 bits A256KW needs, so the curve changes the size of Z and
+// nothing else. Restricting this to P-256 refused every wallet and verifier
+// that had standardised on P-384.
+var SupportedECDHCurves = []elliptic.Curve{elliptic.P256(), elliptic.P384(), elliptic.P521()}
+
+// checkECDHCurve refuses a curve this package will not agree over.
+//
+// It is one function rather than a comparison at each call site because the
+// set is a policy: a curve added here has to reach the key loader, the epk
+// reader and the wallet's requested key together, or one of them silently
+// becomes the odd one out. It names the curve in the error so an operator
+// who has configured something unsupported can see what.
+func checkECDHCurve(curve elliptic.Curve, what string) error {
+	if curve == nil {
+		return fmt.Errorf("%s: no curve", what)
+	}
+	for _, c := range SupportedECDHCurves {
+		if curve == c {
+			return nil
+		}
+	}
+	names := make([]string, 0, len(SupportedECDHCurves))
+	for _, c := range SupportedECDHCurves {
+		names = append(names, c.Params().Name)
+	}
+	return fmt.Errorf("%s: curve %s is not supported (want one of %s)", what, curve.Params().Name, strings.Join(names, ", "))
+}
 
 // KeyAgreementKey is one of this Credential Issuer's request-decryption
 // keys: the ECDH-ES side of §8.3, reduced to the two things vc needs from a
@@ -46,14 +83,15 @@ type softwareKeyAgreement struct {
 	public  *ecdsa.PublicKey
 }
 
-// NewSoftwareKeyAgreementKey adapts a P-256 private key read from a file to
-// the KeyAgreementKey interface.
+// NewSoftwareKeyAgreementKey adapts an EC private key read from a file to
+// the KeyAgreementKey interface. The curve is the key's own, and any curve in
+// SupportedECDHCurves will do.
 func NewSoftwareKeyAgreementKey(key *ecdsa.PrivateKey) (KeyAgreementKey, error) {
 	if key == nil {
 		return nil, fmt.Errorf("no private key")
 	}
-	if key.Curve != elliptic.P256() {
-		return nil, fmt.Errorf("want curve P-256, got %s", key.Curve.Params().Name)
+	if err := checkECDHCurve(key.Curve, "key agreement key"); err != nil {
+		return nil, err
 	}
 	private, err := key.ECDH()
 	if err != nil {
@@ -108,3 +146,28 @@ func appendLengthPrefixed(dst, value []byte) []byte {
 	dst = binary.BigEndian.AppendUint32(dst, uint32(len(value)))
 	return append(dst, value...)
 }
+
+// supportedJWACurve reports whether a crv from a wallet's JWK is one this
+// issuer will encrypt to. It mirrors SupportedECDHCurves rather than keeping
+// a second list, so the two cannot drift apart.
+func supportedJWACurve(crv jwa.EllipticCurveAlgorithm) bool {
+	for _, c := range SupportedECDHCurves {
+		if jwaCurveName(c) == crv.String() {
+			return true
+		}
+	}
+	return false
+}
+
+// supportedJWACurveNames renders the supported set for an error message.
+func supportedJWACurveNames() string {
+	names := make([]string, 0, len(SupportedECDHCurves))
+	for _, c := range SupportedECDHCurves {
+		names = append(names, jwaCurveName(c))
+	}
+	return strings.Join(names, ", ")
+}
+
+// jwaCurveName maps a Go curve to the JWK crv name of RFC 7518 §6.2.1.1,
+// which happens to be the same string crypto/elliptic uses.
+func jwaCurveName(c elliptic.Curve) string { return c.Params().Name }
