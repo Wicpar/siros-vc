@@ -465,7 +465,12 @@ func TestIssuerMetadata_Generate_CredentialEncryption(t *testing.T) {
 
 		_, err := cfg.Generate(ctx, "https://issuer.sunet.se", credMeta)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "ECDSA P-256")
+		// What makes an RSA key unusable here is its type, not its size:
+		// ECDH-ES has no RSA form at all. The assertion names both halves
+		// so an operator reading the log sees what was supplied as well as
+		// what was wanted.
+		assert.Contains(t, err.Error(), "want an ECDSA private key")
+		assert.Contains(t, err.Error(), "*rsa.PrivateKey")
 	})
 }
 

@@ -113,7 +113,8 @@ type CredentialEncryption struct {
 // NewCredentialEncryption builds the encrypter from the issuer's private
 // key-agreement keys.
 //
-// A key is either an ECDSA P-256 private key read from a file or something
+// A key is either an ECDSA private key read from a file, on any curve in
+// SupportedECDHCurves, or something
 // that implements KeyAgreementKey, which is how a key held in a PKCS#11
 // token arrives. Anything else is refused here rather than at the first
 // request: the metadata would otherwise advertise a capability the endpoint
@@ -140,7 +141,7 @@ func NewCredentialEncryption(keys []crypto.PrivateKey, requestRequired, response
 		case KeyAgreementKey:
 			key = typed
 		default:
-			return nil, fmt.Errorf("credential encryption key %d: want an ECDSA P-256 private key or a KeyAgreementKey, got %T", i, raw)
+			return nil, fmt.Errorf("credential encryption key %d: want an ECDSA private key or a KeyAgreementKey, got %T", i, raw)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
@@ -351,7 +352,8 @@ func (e *CredentialEncryption) DecryptRequest(body []byte) ([]byte, error) {
 // is the same arithmetic in both cases, and writing it once is what keeps
 // the two from drifting.
 //
-// Only ECDH-ES+A256KW over P-256 with A256GCM; DecryptRequest has already
+// Only ECDH-ES+A256KW over a curve in SupportedECDHCurves with A256GCM;
+// DecryptRequest has already
 // refused anything else, and this would not know what to do with it.
 //
 // Every failure below returns the same description. The caller is an
@@ -640,6 +642,13 @@ func (p *CredentialResponseEncryption) recipientKey() (jwk.Key, jwa.KeyEncryptio
 			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must be an EC public key for %s, got kty %q", AlgECDHESA256KW, key.KeyType()),
 		}
 	}
+	// jwx will not build an EC key whose crv is outside P-256, P-384 and
+	// P-521 - it refuses both at parse and at Validate - so with the
+	// current SupportedECDHCurves this branch is unreachable from a
+	// wallet's JWK, and there is no test for it. It is kept because what
+	// makes it unreachable is the intersection of two sets that are
+	// maintained apart: narrowing SupportedECDHCurves, or a jwx that
+	// learns secp256k1, makes it live again without touching this file.
 	crv, ok := ec.Crv()
 	if !ok || !supportedJWACurve(crv) {
 		return nil, empty, &Error{
