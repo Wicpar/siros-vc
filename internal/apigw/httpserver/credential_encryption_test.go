@@ -263,6 +263,32 @@ func requireVCIError(t *testing.T, w *httptest.ResponseRecorder, code string) {
 // The whole round trip: the wallet encrypts the request to the key the issuer
 // published, the issuer decrypts it, issues, and encrypts the response back
 // to the wallet's own key (SUNET/vc#707).
+// A wallet that asks for its credential encrypted to a P-384 key gets one,
+// where before it got a 400. This is the endpoint-level counterpart of the
+// unit tests on SupportedECDHCurves: the same change seen through the HTTP
+// handler, which is where a wallet would have met the refusal.
+func TestCredentialEncryption_ResponseKeyOnP384IsAccepted(t *testing.T) {
+	e := newEncryptionSetup(t, false, false, false)
+
+	private, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	public, err := jwk.Import(private.Public())
+	require.NoError(t, err)
+	require.NoError(t, public.Set(jwk.AlgorithmKey, openid4vci.AlgECDHESA256KW))
+	encoded, err := json.Marshal(public)
+	require.NoError(t, err)
+
+	params := e.responseParams(openid4vci.EncA256GCM, "")
+	// json.RawMessage, not []byte: a []byte would be re-marshalled as a
+	// base64 string rather than embedded as JSON.
+	params["jwk"] = json.RawMessage(encoded)
+
+	w := e.post(t, openid4vci.MediaTypeJWT, e.encrypt(t, e.requestBody(t, params), true, false))
+
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	assert.Equal(t, 1, e.api.calls, "issuance ran")
+}
+
 func TestCredentialEncryption_RoundTrip(t *testing.T) {
 	e := newEncryptionSetup(t, false, false, false)
 
@@ -635,17 +661,18 @@ func TestCredentialEncryption_WrongKeyTypeIsRefusedBeforeIssuance(t *testing.T) 
 	rsaEncoded, err := json.Marshal(rsaJWK)
 	require.NoError(t, err)
 
-	p384Raw, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	require.NoError(t, err)
-	p384JWK, err := jwk.Import(p384Raw.Public())
-	require.NoError(t, err)
-	require.NoError(t, p384JWK.Set(jwk.AlgorithmKey, openid4vci.AlgECDHESA256KW))
-	p384Encoded, err := json.Marshal(p384JWK)
-	require.NoError(t, err)
-
+	// P-384 used to belong here. It is a supported response-encryption
+	// curve now, so the case moved to
+	// TestCredentialEncryption_ResponseKeyOnP384IsAccepted below; leaving it
+	// as a refusal would have asserted the opposite of the feature.
+	//
+	// There is no "wrong EC curve" case left to put in its place: the JWK
+	// parser rejects any crv it does not know (P-224 and secp256k1 both fail
+	// to parse), and the three it does know are all supported. The curve
+	// check in recipientKey stays as defence in depth for the day the parser
+	// learns a fourth.
 	for name, encoded := range map[string]json.RawMessage{
 		"a valid RSA key claiming an ECDH alg": rsaEncoded,
-		"a valid EC key on the wrong curve":    p384Encoded,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEncryptionSetup(t, false, false, false)
