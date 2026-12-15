@@ -608,4 +608,21 @@ func TestPKCS11ECDH_PeerOnAnotherCurveIsRefused(t *testing.T) {
 
 	_, err = key.ECDH(foreign.PublicKey())
 	require.Error(t, err, "a P-384 peer was accepted for a P-256 token key")
+
+	// Assert the refusal came from the preflight check and not from the
+	// token. A bare require.Error passes either way: delete the curve
+	// check and SoftHSM2 rejects the point itself, inside C_DeriveKey,
+	// so the test would still go green while the property it exists to
+	// protect - that a foreign-curve point never reaches the token - had
+	// been lost. The requirement is about where the refusal happens, so
+	// the assertion has to be too.
+	require.ErrorContains(t, err, "on another curve",
+		"the point was refused, but not by the preflight check: %v", err)
+
+	// And the key still works afterwards, so a refusal costs no session.
+	ownPeer, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	z, err := key.ECDH(ownPeer.PublicKey())
+	require.NoError(t, err, "the key stopped working after a refused peer")
+	require.Len(t, z, 32)
 }
