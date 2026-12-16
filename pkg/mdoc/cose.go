@@ -386,14 +386,23 @@ func Sign1Detached(
 }
 
 func signPayload(data []byte, signer crypto.Signer, algorithm int64) ([]byte, error) {
-	var h hash.Hash
+	// The hash and the opts passed to Sign have to name the SAME function.
+	// crypto/ecdsa checks the digest's length against the opts, so a
+	// 48-byte SHA-384 digest offered as crypto.SHA256 is refused outright
+	// with "hash length does not match hash function" - ES384 and ES512
+	// could not sign at all. They are chosen together here so the two
+	// cannot drift again.
+	var (
+		h        hash.Hash
+		hashFunc crypto.Hash
+	)
 	switch algorithm {
 	case AlgorithmES256:
-		h = sha256.New()
+		h, hashFunc = sha256.New(), crypto.SHA256
 	case AlgorithmES384:
-		h = sha512.New384()
+		h, hashFunc = sha512.New384(), crypto.SHA384
 	case AlgorithmES512:
-		h = sha512.New()
+		h, hashFunc = sha512.New(), crypto.SHA512
 	case AlgorithmEdDSA:
 		// EdDSA doesn't prehash
 		return signer.Sign(rand.Reader, data, crypto.Hash(0))
@@ -404,7 +413,7 @@ func signPayload(data []byte, signer crypto.Signer, algorithm int64) ([]byte, er
 	h.Write(data)
 	digest := h.Sum(nil)
 
-	sigBytes, err := signer.Sign(rand.Reader, digest, crypto.SHA256)
+	sigBytes, err := signer.Sign(rand.Reader, digest, hashFunc)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +440,12 @@ func convertECDSASignatureToRaw(asn1Sig []byte, algorithm int64) ([]byte, error)
 		byteLen = 48
 	case AlgorithmES512:
 		byteLen = 66
+	default:
+		// Unreachable from signPayload, which only calls this for the
+		// three above. Refused rather than left to fall through: a
+		// byteLen of 0 made a zero-length signature and returned it as
+		// success, which fails much later and nowhere near the cause.
+		return nil, fmt.Errorf("algorithm %d is not an ECDSA algorithm this signs", algorithm)
 	}
 
 	rBytes := r.Bytes()
