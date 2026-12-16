@@ -40,7 +40,7 @@ func (c *Client) ephemeralEncryptionKey(ctx context.Context, kid string) (privat
 		return withPublicHalf(existing, kid)
 	}
 
-	privKey, err := ecdh.P256().GenerateKey(rand.Reader)
+	privKey, err := c.ephemeralCurve().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -85,4 +85,17 @@ func withPublicHalf(privateJWK jwk.Key, kid string) (jwk.Key, jwk.Key, error) {
 		return nil, nil, err
 	}
 	return privateJWK, publicJWK, nil
+}
+
+// ephemeralCurve is the curve this verifier generates ephemeral
+// response-encryption keys on, never nil.
+//
+// Resolved in New and only read here: an unusable curve stops the service
+// starting rather than failing the first presentation, and a request path
+// has no way to report a configuration error to anyone who can fix it.
+func (c *Client) ephemeralCurve() ecdh.Curve {
+	if c.ephemeralKeyCurve == nil {
+		return ecdh.P256()
+	}
+	return c.ephemeralKeyCurve
 }

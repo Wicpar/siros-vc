@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
@@ -42,12 +43,17 @@ import (
 
 // Client holds the public api object
 type Client struct {
-	cfg       *model.Cfg
-	db        *db.Service
-	log       *logger.Log
-	tracer    *trace.Tracer
-	vpMetrics *metric.VP
-	notify    *notify.Service
+	cfg *model.Cfg
+	// ephemeralKeyCurve is the curve ephemeral response-encryption keys
+	// are generated on, resolved once in New. Nil means
+	// openid4vp.DefaultEphemeralKeyCurve, so a Client built directly in a
+	// test behaves like a configured one.
+	ephemeralKeyCurve ecdh.Curve
+	db                *db.Service
+	log               *logger.Log
+	tracer            *trace.Tracer
+	vpMetrics         *metric.VP
+	notify            *notify.Service
 
 	// Metadata
 	oauth2Metadata *oauth2.AuthorizationServerMetadata
@@ -121,10 +127,20 @@ type Client struct {
 
 // New creates a new instance of the public api
 func New(ctx context.Context, db *db.Service, notify *notify.Service, cacheService *cache.Service, cfg *model.Cfg, tracer *trace.Tracer, meter *metric.Meter, log *logger.Log) (*Client, error) {
+	// Refused here rather than at the first presentation: a curve this
+	// deployment cannot generate on is a configuration error, and a
+	// verifier that starts with one would fail every request object it
+	// ever builds.
+	ephemeralKeyCurve, err := openid4vp.EphemeralKeyCurve(cfg.EphemeralEncryptionKeyCurve())
+	if err != nil {
+		return nil, err
+	}
+
 	// Create OpenID4VP client with custom TTL settings
 	openid4vpClient, err := openid4vp.New(ctx, &openid4vp.Config{
-		EphemeralKeyTTL:  10 * time.Minute,
-		RequestObjectTTL: 5 * time.Minute,
+		EphemeralKeyTTL:   10 * time.Minute,
+		RequestObjectTTL:  5 * time.Minute,
+		EphemeralKeyCurve: ephemeralKeyCurve,
 	})
 	if err != nil {
 		return nil, err
@@ -136,14 +152,15 @@ func New(ctx context.Context, db *db.Service, notify *notify.Service, cacheServi
 	}
 
 	c := &Client{
-		cfg:          cfg,
-		db:           db,
-		log:          log.New("apiv1"),
-		notify:       notify,
-		openid4vp:    openid4vpClient,
-		tracer:       tracer,
-		vpMetrics:    vpMetrics,
-		cacheService: cacheService,
+		cfg:               cfg,
+		ephemeralKeyCurve: ephemeralKeyCurve,
+		db:                db,
+		log:               log.New("apiv1"),
+		notify:            notify,
+		openid4vp:         openid4vpClient,
+		tracer:            tracer,
+		vpMetrics:         vpMetrics,
+		cacheService:      cacheService,
 		jwksResolver: trust.NewJWKSKeyResolver(trust.JWKSResolverConfig{
 			HTTPClient:          &http.Client{Timeout: 30 * time.Second},
 			ParseJWKToPublicKey: jose.ParseJWKToPublicKey,
