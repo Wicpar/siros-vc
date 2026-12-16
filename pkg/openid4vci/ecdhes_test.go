@@ -453,3 +453,120 @@ func TestDecryptRequest_CriticalHeaderIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// SupportedECDHCurves is pinned explicitly, because the round-trip test
+// below iterates it: shrinking the list would otherwise make that test cover
+// less while still passing, which is the quietest way a curve could be
+// dropped by accident.
+func TestSupportedECDHCurvesArePinned(t *testing.T) {
+	var names []string
+	for _, c := range SupportedECDHCurves {
+		names = append(names, c.Params().Name)
+	}
+	assert.Equal(t, []string{"P-256", "P-384", "P-521"}, names)
+}
+
+// The point of supporting more than one curve: a wallet encrypting to an
+// issuer key on P-384 or P-521 round-trips, where before it was refused at
+// key load. Driven through jwe.Encrypt against the issuer's own published
+// JWKS, so the test exercises the metadata a wallet would actually read
+// rather than a key handed over out of band.
+func TestDecryptRequest_EverySupportedCurve(t *testing.T) {
+	for _, curve := range SupportedECDHCurves {
+		t.Run(curve.Params().Name, func(t *testing.T) {
+			private, err := ecdsa.GenerateKey(curve, rand.Reader)
+			require.NoError(t, err)
+
+			enc, err := NewCredentialEncryption([]crypto.PrivateKey{private}, false, false)
+			require.NoError(t, err)
+			require.True(t, enc.Enabled())
+
+			set, err := jwk.Parse(enc.RequestMetadata().JWKS)
+			require.NoError(t, err)
+			published, ok := set.Key(0)
+			require.True(t, ok)
+
+			// The published crv has to be the key's own, or a wallet reading
+			// the metadata would encrypt to the wrong curve.
+			var asECDSA ecdsa.PublicKey
+			require.NoError(t, jwk.Export(published, &asECDSA))
+			assert.Equal(t, curve.Params().Name, asECDSA.Curve.Params().Name)
+
+			payload := []byte(`{"credential_configuration_id":"` + curve.Params().Name + `"}`)
+			encrypted, err := jwe.Encrypt(payload,
+				jwe.WithKey(jwa.ECDH_ES_A256KW(), published),
+				jwe.WithContentEncryption(jwa.A256GCM()))
+			require.NoError(t, err)
+
+			got, err := enc.DecryptRequest(encrypted)
+			require.NoError(t, err)
+			assert.Equal(t, payload, got)
+		})
+	}
+}
+
+// An HSM-held key on a curve other than P-256 must work the same way: the
+// opaque path never sees an *ecdsa.PrivateKey.
+func TestDecryptRequest_HSMShapedKeyOnP384(t *testing.T) {
+	private, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+
+	enc, err := NewCredentialEncryption([]crypto.PrivateKey{opaqueKeyAgreement{key: private}}, false, false)
+	require.NoError(t, err)
+
+	set, err := jwk.Parse(enc.RequestMetadata().JWKS)
+	require.NoError(t, err)
+	published, ok := set.Key(0)
+	require.True(t, ok)
+
+	payload := []byte(`{"credential_configuration_id":"hsm-p384"}`)
+	encrypted, err := jwe.Encrypt(payload,
+		jwe.WithKey(jwa.ECDH_ES_A256KW(), published),
+		jwe.WithContentEncryption(jwa.A256GCM()))
+	require.NoError(t, err)
+
+	got, err := enc.DecryptRequest(encrypted)
+	require.NoError(t, err)
+	assert.Equal(t, payload, got)
+}
+
+// Supporting several curves is what makes the epk curve check load-bearing:
+// with only P-256 accepted, a foreign-curve point was refused as a side
+// effect of the single-curve rule. Now that P-384 is a curve this issuer
+// will agree over, a P-384 epk naming a P-256 key has to be refused on the
+// mismatch - and, as with the original test, without the key being reached.
+// An implementation that forwards the point to an HSM would otherwise have
+// handed the token an attacker's point.
+func TestDecryptRequest_SupportedButMismatchedCurveNeverReachesTheKey(t *testing.T) {
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	spy := &countingKeyAgreement{key: private}
+	enc, err := NewCredentialEncryption([]crypto.PrivateKey{spy}, false, false)
+	require.NoError(t, err)
+
+	// Encrypt to a P-384 key of our own, then relabel the message with the
+	// kid of the issuer's P-256 key: a well-formed request whose epk is on a
+	// curve this issuer supports, but not the one the named key is on.
+	other, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	otherJWK, err := jwk.Import(other.Public())
+	require.NoError(t, err)
+
+	set, err := jwk.Parse(enc.RequestMetadata().JWKS)
+	require.NoError(t, err)
+	published, ok := set.Key(0)
+	require.True(t, ok)
+	kid, ok := published.KeyID()
+	require.True(t, ok)
+	require.NoError(t, otherJWK.Set(jwk.KeyIDKey, kid))
+
+	encrypted, err := jwe.Encrypt([]byte(`{"credential_configuration_id":"x"}`),
+		jwe.WithKey(jwa.ECDH_ES_A256KW(), otherJWK),
+		jwe.WithContentEncryption(jwa.A256GCM()))
+	require.NoError(t, err)
+
+	_, err = enc.DecryptRequest(encrypted)
+	require.Error(t, err)
+	assert.Zero(t, spy.calls, "a key agreement was performed against an epk on another curve")
+}
