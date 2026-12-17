@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -673,4 +674,116 @@ func TestJWKToPublicKey_InvalidFormat(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.expectError)
 		})
 	}
+}
+
+// keyBindingJWTWithAudience is CreateKeyBindingJWT with the audience left
+// as whatever JSON shape the caller wants, so a test can present the
+// array form RFC 7519 section 4.1.3 allows. The exported constructor only
+// writes a string.
+func keyBindingJWTWithAudience(t *testing.T, sdJWT, nonce string, aud any, holderPrivateKey *ecdsa.PrivateKey) string {
+	t.Helper()
+
+	hashMethod, err := getHashFromAlgorithm("sha-256")
+	require.NoError(t, err)
+	sdHash, err := calculateSDHash(sdJWT, hashMethod)
+	require.NoError(t, err)
+
+	token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
+		"nonce":   nonce,
+		"aud":     aud,
+		"iat":     time.Now().Unix(),
+		"sd_hash": sdHash,
+	})
+	token.Header["typ"] = "kb+jwt"
+	kbJWT, err := token.SignedString(holderPrivateKey)
+	require.NoError(t, err)
+
+	return kbJWT
+}
+
+// TestParseAndVerifyRefusesANonConformingAudience is #122 here: the array
+// stays refused, per RFC 9901 section 4.3, but the refusal now says what
+// the claim is instead of reporting a mismatch against an empty string.
+func TestParseAndVerifyRefusesANonConformingAudience(t *testing.T) {
+	issuerPrivateKey, holderPrivateKey, holderJWK := newIssuerAndHolder(t)
+
+	vctm := &VCTM{
+		VCT:    "TestCredential",
+		Claims: []Claim{{Path: claimpath.Keys("test_claim"), SD: "always"}},
+	}
+	vctmRaw, integrity := marshalVCTM(t, vctm)
+
+	client := New()
+	sdJWT, err := client.BuildCredentialWithSigner(
+		t.Context(),
+		"https://issuer.example.com",
+		newTestSigner(issuerPrivateKey, "key-1"), vctmRaw,
+		[]byte(`{"test_claim": "value"}`),
+		holderJWK,
+		&CredentialOptions{Integrity: integrity},
+	)
+	require.NoError(t, err)
+
+	const nonce = "test-nonce-12345"
+	const audience = "https://verifier.example.com"
+
+	verify := func(t *testing.T, aud any) error {
+		t.Helper()
+		kbJWT := keyBindingJWTWithAudience(t, sdJWT, nonce, aud, holderPrivateKey)
+		_, err := client.ParseAndVerify(sdJWT+kbJWT, &issuerPrivateKey.PublicKey, &VerificationOptions{
+			ExpectedNonce:    nonce,
+			ExpectedAudience: audience,
+		})
+		return err
+	}
+
+	t.Run("a single string, as the RFC asks", func(t *testing.T) {
+		require.NoError(t, verify(t, audience))
+	})
+
+	t.Run("an array naming us", func(t *testing.T) {
+		err := verify(t, []any{audience})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "is an array",
+			"the refusal names what the claim is, not an empty mismatch")
+		assert.Contains(t, err.Error(), "RFC 9901 section 4.3")
+	})
+
+	t.Run("an array naming someone else", func(t *testing.T) {
+		require.Error(t, verify(t, []any{"https://other.example.com"}))
+	})
+
+	t.Run("a string naming someone else", func(t *testing.T) {
+		err := verify(t, "https://other.example.com")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "https://other.example.com",
+			"a conforming claim naming another receiver is reported as that")
+	})
+
+	t.Run("null", func(t *testing.T) {
+		err := verify(t, nil)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "is null")
+	})
+
+	t.Run("aud claim removed entirely", func(t *testing.T) {
+		hashMethod, err := getHashFromAlgorithm("sha-256")
+		require.NoError(t, err)
+		sdHash, err := calculateSDHash(sdJWT, hashMethod)
+		require.NoError(t, err)
+
+		token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
+			"nonce": nonce, "iat": time.Now().Unix(), "sd_hash": sdHash,
+		})
+		token.Header["typ"] = "kb+jwt"
+		kbJWT, err := token.SignedString(holderPrivateKey)
+		require.NoError(t, err)
+
+		_, err = client.ParseAndVerify(sdJWT+kbJWT, &issuerPrivateKey.PublicKey, &VerificationOptions{
+			ExpectedNonce:    nonce,
+			ExpectedAudience: audience,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "there is no aud claim")
+	})
 }

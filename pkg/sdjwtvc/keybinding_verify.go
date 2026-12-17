@@ -130,8 +130,12 @@ func VerifyKeyBinding(vpToken string, issuerClaims map[string]any, expected KeyB
 	if nonce, _ := claims["nonce"].(string); nonce != expected.Nonce {
 		return errors.New("key binding: the proof answers a different request")
 	}
-	if aud, _ := claims["aud"].(string); aud != expected.Audience {
-		return errors.New("key binding: the proof is addressed elsewhere")
+	// RFC 9901 section 4.3 requires a single string here, so an array -
+	// legal on a general JWT under RFC 7519 section 4.1.3, not on this one
+	// - is a non-conforming proof and refused with the rest (#122).
+	if !KeyBindingAudienceMatches(claims, expected.Audience) {
+		return fmt.Errorf("key binding: the proof is addressed elsewhere: expected %s, %s",
+			expected.Audience, DescribeKeyBindingAudience(claims))
 	}
 
 	if err := checkIssuedAt(claims, expected); err != nil {

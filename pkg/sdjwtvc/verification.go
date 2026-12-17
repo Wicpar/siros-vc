@@ -676,9 +676,14 @@ func (c *Client) verifyKeyBindingJWT(
 	}
 
 	// Verify audience (only if expected audience is provided)
-	aud, _ := kbClaims["aud"].(string)
-	if opts.ExpectedAudience != "" && aud != opts.ExpectedAudience {
-		return nil, fmt.Errorf("audience mismatch: expected %s, got %s", opts.ExpectedAudience, aud)
+	//
+	// Same rule as everywhere else - RFC 9901 section 4.3, one string -
+	// but said properly on refusal. The string compare this replaced
+	// turned a non-string into "" and reported a mismatch against an
+	// empty value, naming neither the problem nor what was there (#122).
+	if opts.ExpectedAudience != "" && !KeyBindingAudienceMatches(kbClaims, opts.ExpectedAudience) {
+		return nil, fmt.Errorf("audience mismatch: expected %s, %s",
+			opts.ExpectedAudience, DescribeKeyBindingAudience(kbClaims))
 	}
 
 	// Verify sd_hash

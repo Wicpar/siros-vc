@@ -418,3 +418,63 @@ func TestVerifyKeyBindingFreshnessWindowIsConfigurable(t *testing.T) {
 		Nonce: kbTestNonce, Audience: kbTestAudience,
 	}))
 }
+
+// TestVerifyKeyBindingRefusesAnAudienceArray is #122 at this call site,
+// in the direction the spec actually points.
+//
+// RFC 9901 section 4.3 requires the KB-JWT aud to be "a single string".
+// RFC 7519 section 4.1.3 allows an array on a general JWT, and a first
+// reading of this took that to mean a legal proof was being refused. It
+// is not: a Key Binding JWT names one receiver.
+//
+// So the array stays refused. What changes is that a wrong-typed claim is
+// no longer reported as a missing one.
+func TestVerifyKeyBindingRefusesAnAudienceArray(t *testing.T) {
+	holder, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	disclosures := []string{"WyJzYWx0IiwiZ2l2ZW5fbmFtZSIsIkFsaWNlIl0"}
+	issuerClaims := issuerClaimsBinding(t, holder)
+	expected := KeyBindingExpectations{Nonce: kbTestNonce, Audience: kbTestAudience}
+
+	// The conforming shape still verifies - the fixture's default.
+	t.Run("a single string", func(t *testing.T) {
+		vpToken := presentation(t, disclosures, holder, nil)
+		require.NoError(t, VerifyKeyBinding(vpToken, issuerClaims, expected))
+	})
+
+	// Refused, and each refusal says which of them it was - the whole
+	// point of #122. "Addressed elsewhere" about a proof with no aud, or
+	// with an array, sends the reader to compare audiences that are not
+	// the problem.
+	for name, tc := range map[string]struct {
+		aud  any
+		says string
+	}{
+		"an array naming us":          {[]any{kbTestAudience}, "is an array"},
+		"an array naming us and more": {[]any{"someone.else", kbTestAudience}, "is an array"},
+		"an array naming others":      {[]any{"someone.else"}, "is an array"},
+		"an empty array":              {[]any{}, "is an array"},
+		"a number":                    {42, "is a number"},
+		"null":                        {nil, "is null"},
+		"another receiver":            {"someone.else", "got someone.else"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vpToken := presentation(t, disclosures, holder, func(c jwt.MapClaims) {
+				c["aud"] = tc.aud
+			})
+			err := VerifyKeyBinding(vpToken, issuerClaims, expected)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.says)
+		})
+	}
+
+	t.Run("no aud at all", func(t *testing.T) {
+		vpToken := presentation(t, disclosures, holder, func(c jwt.MapClaims) {
+			delete(c, "aud")
+		})
+		err := VerifyKeyBinding(vpToken, issuerClaims, expected)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "there is no aud claim")
+	})
+}

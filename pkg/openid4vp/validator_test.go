@@ -470,7 +470,8 @@ func TestVPTokenValidator_ValidateAudience_MissingInKeyBinding(t *testing.T) {
 
 	err := validator.Validate(vpToken)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "audience not found")
+	assert.Contains(t, err.Error(), "there is no aud claim",
+		"absent stays distinguishable from present-but-not-a-string")
 }
 
 func TestVPTokenValidator_EmptyDCQLQuery(t *testing.T) {
@@ -656,4 +657,59 @@ func TestVPTokenValidator_TransactionData_MultipleEntries(t *testing.T) {
 
 	err = validator.Validate(vpToken)
 	assert.NoError(t, err)
+}
+
+// TestVPTokenValidator_NonConformingAudience is #122 at this call site.
+//
+// RFC 9901 section 4.3 requires a single string, so the array stays
+// refused. What was actually wrong here was the message: a present,
+// wrong-typed aud was reported as "audience not found in key binding",
+// which sends the deployer looking for a claim that is right there.
+func TestVPTokenValidator_NonConformingAudience(t *testing.T) {
+	const nonce = "test-nonce-123"
+	const clientID = "https://verifier.example.com"
+
+	presentWithAud := func(t *testing.T, aud any) string {
+		t.Helper()
+		holder := testHolderKey(t)
+		credential := testCredentialNaming(t, holder, nil)
+		return testPresentation(t, credential, holder, map[string]any{
+			"nonce": nonce,
+			"aud":   aud,
+			"iat":   time.Now().Unix(),
+		})
+	}
+
+	validator := func() *VPTokenValidator {
+		return &VPTokenValidator{
+			Nonce:           nonce,
+			ClientID:        clientID,
+			ValidateFormat:  false,
+			CheckRevocation: false,
+		}
+	}
+
+	t.Run("a single string, as the RFC asks", func(t *testing.T) {
+		require.NoError(t, validator().Validate(presentWithAud(t, clientID)))
+	})
+
+	t.Run("an array naming us", func(t *testing.T) {
+		err := validator().Validate(presentWithAud(t, []any{clientID}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "is an array")
+		assert.Contains(t, err.Error(), "RFC 9901 section 4.3")
+		assert.NotContains(t, err.Error(), "audience not found",
+			"the claim is present; reporting it missing sent deployers to the wrong place")
+	})
+
+	t.Run("an array naming someone else", func(t *testing.T) {
+		require.Error(t, validator().Validate(presentWithAud(t, []any{"https://other.example.com"})))
+	})
+
+	t.Run("a string naming someone else", func(t *testing.T) {
+		err := validator().Validate(presentWithAud(t, "https://other.example.com"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "https://other.example.com")
+	})
+
 }
