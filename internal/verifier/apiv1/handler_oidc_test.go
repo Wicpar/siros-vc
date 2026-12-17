@@ -1691,6 +1691,10 @@ func TestGetQRCode(t *testing.T) {
 		CreatedAt: time.Now(),
 		ExpiresAt: time.Now().Add(1 * time.Hour).Unix(),
 		Status:    cache.SessionStatusPending,
+		// What Authorize publishes the session as. The QR reads it from
+		// here rather than deriving its own, so that it names the same
+		// identifier as the request object the wallet goes on to fetch.
+		RequestObjectClientID: "x509_san_dns:verifier.example.com",
 	}
 	err := client.cacheService.AuthContext.Create(ctx, authCtx)
 	require.NoError(t, err)
@@ -2080,13 +2084,19 @@ func TestGetOIDCRequestObject(t *testing.T) {
 			// Setup session if needed
 			if tt.authCtxSetup != nil {
 				authCtx := &cache.AuthorizationContext{
-					SessionID:   tt.sessionID,
-					Status:      cache.SessionStatusPending,
-					CreatedAt:   time.Now(),
-					ExpiresAt:   time.Now().Add(10 * time.Minute).Unix(),
-					ClientID:    "test-client",
-					RedirectURI: "https://client.example.com/callback",
-					Scopes:      []string{"openid"},
+					SessionID: tt.sessionID,
+					Status:    cache.SessionStatusPending,
+					CreatedAt: time.Now(),
+					ExpiresAt: time.Now().Add(10 * time.Minute).Unix(),
+					// What Authorize publishes the session as, and the
+					// challenge it mints beside it. Both are refused when
+					// absent rather than settled on first fetch, so a
+					// fixture has to carry them.
+					RequestObjectClientID: testRequestObjectClientID,
+					RequestObjectNonce:    "the-request-object-challenge",
+					ClientID:              "test-client",
+					RedirectURI:           "https://client.example.com/callback",
+					Scopes:                []string{"openid"},
 				}
 				tt.authCtxSetup(authCtx)
 				err := client.cacheService.AuthContext.Create(ctx, authCtx)
@@ -2132,13 +2142,15 @@ func TestGetOIDCRequestObject_KeepsTheNonceAcrossRefetches(t *testing.T) {
 
 	const sessionID = "session-nonce-refetch"
 	require.NoError(t, client.cacheService.AuthContext.Create(ctx, &cache.AuthorizationContext{
-		SessionID:   sessionID,
-		Status:      cache.SessionStatusPending,
-		CreatedAt:   time.Now(),
-		ExpiresAt:   time.Now().Add(10 * time.Minute).Unix(),
-		ClientID:    "test-client",
-		RedirectURI: "https://client.example.com/callback",
-		Scopes:      []string{"openid"},
+		SessionID:             sessionID,
+		Status:                cache.SessionStatusPending,
+		CreatedAt:             time.Now(),
+		ExpiresAt:             time.Now().Add(10 * time.Minute).Unix(),
+		ClientID:              "test-client",
+		RequestObjectClientID: testRequestObjectClientID,
+		RequestObjectNonce:    "the-request-object-challenge",
+		RedirectURI:           "https://client.example.com/callback",
+		Scopes:                []string{"openid"},
 		DCQLQuery: &openid4vp.DCQL{
 			Credentials: []openid4vp.CredentialQuery{{
 				ID:     "test_credential",

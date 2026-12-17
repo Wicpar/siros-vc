@@ -168,6 +168,29 @@ func (c *Client) Authorize(ctx context.Context, req *AuthorizeRequest) (*Authori
 		return nil, ErrServerError
 	}
 
+	// Before the session, so what is advertised can be stored on it. A
+	// presentation is bound to this value, and reading the certificate
+	// again when the response arrives would refuse a correct presentation
+	// across a rotation.
+	advertisedClientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
+	if err != nil {
+		c.log.Error(err, "Failed to determine verifier client_id")
+		return nil, ErrServerError
+	}
+
+	// Minted here rather than on first request-object fetch. Lazy minting
+	// read an empty nonce and wrote a generated one back, so two wallets
+	// fetching one fresh session concurrently - a re-scanned QR, a client
+	// that prefetches - each generated a challenge and each stored it.
+	// AuthContext.Update replaces the document by session id, so the later
+	// write won and the wallet acting on the earlier request object had its
+	// presentation refused on a nonce it was never given.
+	requestObjectNonce, err := crypto.GenerateSecureToken(32, 0)
+	if err != nil {
+		c.log.Error(err, "Failed to generate the request object challenge")
+		return nil, ErrServerError
+	}
+
 	authCtx := &cache.AuthorizationContext{
 		SessionID: sessionID,
 		CreatedAt: time.Now(),
@@ -181,18 +204,29 @@ func (c *Client) Authorize(ctx context.Context, req *AuthorizeRequest) (*Authori
 		// presentation_timeout, the key named for this, was read nowhere at
 		// all (SUNET/vc#756). Both default to 300s, so the default
 		// behaviour is unchanged.
-		ExpiresAt:           time.Now().Add(c.cfg.Verifier.Inbound.OpenID4VP.GetPresentationTimeout()).Unix(),
-		Status:              cache.SessionStatusPending,
-		ClientID:            req.ClientID,
-		RedirectURI:         req.RedirectURI,
-		Scopes:              requestedScopes,
-		State:               req.State,
-		Nonce:               req.Nonce,
-		CodeChallenge:       req.CodeChallenge,
-		CodeChallengeMethod: req.CodeChallengeMethod,
-		ResponseType:        req.ResponseType,
-		ResponseMode:        req.ResponseMode,
-		DCQLQuery:           dcqlQuery,
+		ExpiresAt: time.Now().Add(c.cfg.Verifier.Inbound.OpenID4VP.GetPresentationTimeout()).Unix(),
+		Status:    cache.SessionStatusPending,
+		// The relying party's, for the ID token's aud and the redirect_uri
+		// check. What the wallet is told is RequestObjectClientID.
+		ClientID: req.ClientID,
+		// What this session's request object advertises, and the challenge
+		// it carries. Both are minted here, together, because both are
+		// what a presentation is checked against: deciding either one
+		// later means two instances can decide it differently.
+		//
+		// Nonce above is the caller's own OIDC parameter and is not this.
+		// Binding must refuse rather than fall back to it.
+		RequestObjectClientID: advertisedClientID,
+		RequestObjectNonce:    requestObjectNonce,
+		RedirectURI:           req.RedirectURI,
+		Scopes:                requestedScopes,
+		State:                 req.State,
+		Nonce:                 req.Nonce,
+		CodeChallenge:         req.CodeChallenge,
+		CodeChallengeMethod:   req.CodeChallengeMethod,
+		ResponseType:          req.ResponseType,
+		ResponseMode:          req.ResponseMode,
+		DCQLQuery:             dcqlQuery,
 		// A wallet keys its vp_token by credential query id, and a template
 		// names its queries whatever its author chose, so
 		// VerificationDirectPost needs this to find a scope's response. Empty
@@ -212,12 +246,7 @@ func (c *Client) Authorize(ctx context.Context, req *AuthorizeRequest) (*Authori
 	}
 
 	// Generate OpenID4VP authorization request
-	clientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
-	if err != nil {
-		c.log.Error(err, "Failed to determine verifier client_id")
-		return nil, ErrServerError
-	}
-	authzReqURL, authzParams, err := buildOpenID4VPAuthzRequest(c.cfg.Verifier.PublicURL, sessionID, clientID)
+	authzReqURL, authzParams, err := buildOpenID4VPAuthzRequest(c.cfg.Verifier.PublicURL, sessionID, advertisedClientID)
 	if err != nil {
 		c.log.Error(err, "Failed to build OpenID4VP authorization request")
 		return nil, ErrServerError
@@ -673,38 +702,40 @@ func (c *Client) GetOIDCRequestObject(ctx context.Context, req *GetRequestObject
 		return nil, ErrSessionExpired
 	}
 
-	// The challenge is minted once per session and reused by every later
-	// fetch, for the same reason the ephemeral encryption key is - see
-	// EphemeralEncryptionKeyCache.GenerateAndStoreIfAbsent, which guards the
-	// other half of this request object against exactly this.
+	// Read, never minted. Authorize mints it with the session.
 	//
-	// This endpoint is a plain repeatable GET. A wallet that fetches twice -
+	// This endpoint is a plain repeatable GET, so a wallet may fetch twice -
 	// a dropped mobile connection, a re-scanned QR, a client that prefetches
-	// - used to have the nonce replaced under the request object it was
-	// already acting on. Its presentation binds to the challenge it was
-	// given, vc20HandlerForOIDC then checks that against the newer one, and a
-	// valid response is refused with nothing in the logs to point at.
+	// - and every fetch has to carry the same challenge. Minting here made
+	// the first two concurrent fetches of a fresh session each generate one
+	// and each store it, and the presentation that answered the loser was
+	// refused on a nonce the wallet was never given.
 	//
-	// Freshness is unaffected: the session IS the authorization request, so a
-	// new authorization request still gets a new challenge. Reusing it also
-	// spares a signature and a session-store write on every repeat fetch.
+	// Freshness is unaffected: the session IS the authorization request, so
+	// a new authorization request still gets a new challenge.
 	nonce := session.RequestObjectNonce
 	if nonce == "" {
-		generated, err := crypto.GenerateSecureToken(32, 0)
-		if err != nil {
-			c.log.Error(err, "Failed to generate nonce")
-			return nil, ErrServerError
-		}
-		session.RequestObjectNonce = generated
-		if err := c.cacheService.AuthContext.Update(ctx, session); err != nil {
-			c.log.Error(err, "Failed to update session with nonce")
-			return nil, ErrServerError
-		}
-		nonce = generated
+		c.log.Error(nil, "This session carries no request-object challenge",
+			"session_id", session.SessionID)
+		return nil, ErrServerError
+	}
+
+	// What this session was published as. Authorize records it.
+	//
+	// Not settled here when absent, which an earlier revision did: two
+	// instances fetching the same legacy session concurrently would each
+	// pick their own certificate's identifier and each write it, and
+	// AuthContext.Update replaces the document by session id, so the
+	// later write would silently move the binding under the request the
+	// earlier one had already served.
+	clientID, err := advertisedClientID(session)
+	if err != nil {
+		c.log.Error(err, "Cannot serve a request object for this session", "session_id", session.SessionID)
+		return nil, ErrServerError
 	}
 
 	// Create and sign request object using DCQL from session
-	signedJWT, err := c.CreateRequestObject(ctx, session.SessionID, session.DCQLQuery, nonce, nil)
+	signedJWT, err := c.CreateRequestObject(ctx, session.SessionID, session.DCQLQuery, nonce, clientID, nil)
 	if err != nil {
 		c.log.Error(err, "Failed to create request object")
 		return nil, ErrServerError
@@ -1185,9 +1216,13 @@ func (c *Client) GetQRCode(ctx context.Context, req *GetQRCodeRequest) (*GetQRCo
 			return nil, fmt.Errorf("failed to construct request object path: %w", err)
 		}
 
-		qrClientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
+		// The session's, not this instance's: the wallet compares the
+		// client_id it read here against the one in the request object it
+		// fetches, and deriving each from whichever certificate served it
+		// lets a rotation make them disagree.
+		qrClientID, err := advertisedClientID(session)
 		if err != nil {
-			return nil, fmt.Errorf("failed to determine verifier client_id: %w", err)
+			return nil, err
 		}
 
 		q := url.Values{}
@@ -1196,9 +1231,13 @@ func (c *Client) GetQRCode(ctx context.Context, req *GetQRCodeRequest) (*GetQRCo
 		qrData = walletBaseURL + "?" + q.Encode()
 	} else {
 		// Standard flow: generate QR for openid4vp:// URI (native wallet)
-		qrClientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
+		// The session's, not this instance's: the wallet compares the
+		// client_id it read here against the one in the request object it
+		// fetches, and deriving each from whichever certificate served it
+		// lets a rotation make them disagree.
+		qrClientID, err := advertisedClientID(session)
 		if err != nil {
-			return nil, fmt.Errorf("failed to determine verifier client_id: %w", err)
+			return nil, err
 		}
 
 		// Construct request_uri with path parameter (matching the OIDC
