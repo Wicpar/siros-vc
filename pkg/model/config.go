@@ -1268,8 +1268,8 @@ type Verifier struct {
 	ZkCircuits ZkCircuitsConfig `yaml:"zk_circuits,omitempty"`
 
 	// NymAuth configures nym_auth verification. It is off by default.
-	// Legacy verification requires the zknative build tag. The experimental
-	// v2 mode requires the nymv2 tag and an explicit v2 configuration.
+	// Use zknative for Longfellow v1 and Vega. Add nymv2 and the v2
+	// configuration to enable wallet-core verification alongside them.
 	NymAuth NymAuthVerifier `yaml:"nym_auth,omitempty"`
 	// ZkKeyCache configures the on-disk Vega verifier-key store. Verifier
 	// only: these keys exist to verify a presented proof, and the issuer

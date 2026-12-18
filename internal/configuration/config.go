@@ -840,7 +840,7 @@ func checkNymAuthVerifier(cfg *model.Cfg) error {
 		return err
 	}
 
-	if options := cfg.Verifier.NymAuth; options.V2 == nil {
+	if options := cfg.Verifier.NymAuth; options.V2 == nil || len(options.Circuits.Allow) > 0 {
 		if err := nymauth.CheckVerifierID(options.VerifierID); err != nil {
 			return fmt.Errorf("verifier.nym_auth.verifier_id: %w", err)
 		}
@@ -860,17 +860,13 @@ func checkNymAuthVerifier(cfg *model.Cfg) error {
 		return fmt.Errorf("verifier.nym_auth is enabled but verifier.trust.pdp_url is empty, so every issuer would be trusted; " +
 			"nym_auth takes the issuer key from the holder's own certificate chain and cannot be used without a PDP")
 	}
-	if cfg.Verifier.NymAuth.V2 != nil {
-		_, err := circuits.NewV2(context.Background(), cfg.Verifier)
-		return err
-	}
-	if len(cfg.Verifier.NymAuth.Circuits.Allow) == 0 {
+	if cfg.Verifier.NymAuth.V2 == nil && len(cfg.Verifier.NymAuth.Circuits.Allow) == 0 {
 		// Enabled with nothing allowed verifies nothing. Refused
 		// rather than started, because "on" and "cannot check a
 		// single proof" is a state nobody means to configure.
 		return fmt.Errorf("verifier.nym_auth is enabled but verifier.nym_auth.circuits.allow is empty, so no proof could be verified")
 	}
-	allowlist, err := circuits.NewAllowlist(cfg.Verifier.NymAuth.Circuits)
+	allowlist, err := circuits.NewVerifierAllowlist(context.Background(), cfg.Verifier)
 	if err != nil {
 		return err
 	}

@@ -2,23 +2,26 @@ package apiv1
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/fxamacker/cbor/v2"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/nymv2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
+	nymv2 "github.com/sirosfoundation/siros-wallet-core/proving/nymauth"
 	"github.com/stretchr/testify/require"
 )
 
 // Observe the real request and channel dispatch without a native library.
 // The tagged tests independently exercise actual wallet proofs.
-type v2Probe func(nymv2.Request, json.RawMessage) nymv2.Result
+type v2Probe func(nymv2.Request, []byte) nymv2.Result
 
-func (p v2Probe) Verify(_ context.Context, req nymv2.Request, token json.RawMessage) (nymv2.Result, error) {
+func (p v2Probe) Verify(_ context.Context, req nymv2.Request, token []byte) (nymv2.Result, error) {
 	return p(req, token), nil
 }
 
@@ -26,6 +29,7 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	ctx := t.Context()
 	c, _ := CreateTestClientWithMock(t, nil)
 	cfg := c.cfg.Verifier
+	cfg.NymAuth.V2 = &model.NymAuthV2{}
 	cfg.Inbound.OpenID4VP = &model.OpenID4VPConfig{ResponseMode: openid4vp.ResponseModeDirectPostJWT}
 	cfg.PreferredVPFormats = &openid4vp.VPFormatsSupported{ZkpReq: &openid4vp.ZkpReqFormat{
 		SystemIDValues: []string{nymv2.ItemAge}, ProofBackendValues: []string{nymv2.ItemBackend},
@@ -49,18 +53,21 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	_, _, err := c.ephemeralEncryptionKey(ctx, rp.SessionID)
 	require.NoError(t, err)
 	var response openid4vp.VPResponse
-	require.NoError(t, json.Unmarshal([]byte(`{"state":"reader","vp_token":{"age":["AA"]}}`), &response))
+	wire, err := cbor.Marshal(map[string]string{"system_id": nymv2.ItemAge})
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal([]byte(`{"state":"reader","vp_token":{"age":["`+base64.RawURLEncoding.EncodeToString(wire)+`"]}}`), &response))
 	var transcript []byte
-	c.nymV2 = v2Probe(func(req nymv2.Request, token json.RawMessage) nymv2.Result {
-		require.JSONEq(t, `{"age":["AA"]}`, string(token))
+	probe := v2Probe(func(req nymv2.Request, token []byte) nymv2.Result {
+		require.Equal(t, wire, token)
 		require.Equal(t, "x509_san_dns:verifier.example.com", req.VerifierID)
 		require.NotContains(t, string(req.Query), "return")
 		require.Equal(t, transcript, req.Transcript)
 		return nymv2.Result{System: nymv2.ItemAge, ProofTime: time.Now(), Satisfied: []string{"age_check"}, ReqSet: new(0)}
 	})
-	_, err = c.v2OIDCSession(rp, false)
+	c.zkBackends = map[string]circuitZkBackend{nymv2.ItemAge: {FormatZkpReq, verifier.NewLongfellowV2(probe, "", time.Minute, 5*time.Minute, c.authorizeDocumentSigner)}}
+	_, err = c.zkOIDCSession(rp, false)
 	require.Error(t, err)
-	wallet, err := c.v2OIDCSession(rp, true)
+	wallet, err := c.zkOIDCSession(rp, true)
 	require.NoError(t, err)
 	require.Equal(t, "rp", rp.ClientID)
 	require.Equal(t, "oidc-nonce", rp.Nonce)
@@ -82,7 +89,7 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	}
 	doubled := query
 	doubled.Req = append(doubled.Req, query.Req...)
-	_, err = c.verifyV2Scope(ctx, wallet, "proof", doubled, transcript, response.VPTokenEnvelope, time.Now())
+	_, _, err = c.verifyCircuitZkScope(ctx, wallet, response, "proof", doubled, false, wallet.ZkResponseURI)
 	require.Error(t, err)
 	wallet.ResponseMode = openid4vp.ResponseModeDirectPost
 	_, _, _, err = c.verifyPresentedScopes(ctx, wallet, response, false)

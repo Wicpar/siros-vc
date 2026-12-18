@@ -2,12 +2,14 @@ package configuration
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sirosfoundation/siros-vc/internal/nymauth"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/nymv2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
+	nymv2 "github.com/sirosfoundation/siros-wallet-core/proving/nymauth"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
 )
@@ -47,22 +49,30 @@ func TestV2Guide(t *testing.T) {
 		require.ErrorContains(t, checkNymAuthVerifier(cfg), "nymv2 build tag")
 		return
 	}
-	cfg.Verifier.NymAuth.V2.CircuitDir = filepath.Join("..", "..", "pkg", "nymv2", "circuits")
+	cfg.Verifier.NymAuth.V2.CircuitDir = filepath.Join(os.Getenv("ZKP_GO_BUNDLE"), "artifacts", "longfellow-v2")
 	require.NoError(t, checkNymAuthVerifier(cfg))
-	cfg.Verifier.NymAuth.V2.CircuitDir = t.TempDir()
+	// Configurable and wallet-core builds must coexist in one offer.
+	cfg.Verifier.NymAuth.Circuits = nymAuthCfg(t).Verifier.NymAuth.Circuits
+	cfg.Verifier.NymAuth.VerifierID = "x509_san_dns:rp.example.com"
+	offer.SystemIDValues = append(offer.SystemIDValues, nymauth.SystemLongfellowNymAuth)
+	offer.ProofBackendValues = append(offer.ProofBackendValues, nymauth.ProofSystemLongfellow)
+	require.NoError(t, checkNymAuthVerifier(cfg))
+	cfg.Verifier.NymAuth.V2 = nil
+	require.Error(t, checkNymAuthVerifier(cfg), "advertised a disabled v2 backend")
+	cfg.Verifier.NymAuth.V2 = &model.NymAuthV2{CircuitDir: t.TempDir()}
 	require.ErrorIs(t, checkNymAuthVerifier(cfg), nymv2.ErrCircuit)
 }
 
 func TestV2ConfigurationRefusals(t *testing.T) {
 	for name, modify := range map[string]func(*model.Verifier){
-		"missing PDP":            func(v *model.Verifier) { v.Trust.PDPURL = "" },
-		"legacy circuits":        func(v *model.Verifier) { v.NymAuth.Circuits.Allow = []model.NymAuthCircuit{{}} },
-		"wrong verifier":         func(v *model.Verifier) { v.NymAuth.VerifierID = "x509_san_dns:other.example" },
-		"wrong client id scheme": func(v *model.Verifier) { v.ClientIDScheme = "did" },
-		"no systems":             func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.SystemIDValues = nil },
-		"unknown system":         func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.SystemIDValues[0] = "unknown" },
-		"mixed protocols":        func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.ProofBackendValues[0] = "vega-v1" },
-		"ambiguous filters":      func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.ProofSystemValues = []string{} },
+		"missing PDP":                  func(v *model.Verifier) { v.Trust.PDPURL = "" },
+		"invalid configurable circuit": func(v *model.Verifier) { v.NymAuth.Circuits.Allow = []model.NymAuthCircuit{{}} },
+		"wrong verifier":               func(v *model.Verifier) { v.NymAuth.VerifierID = "x509_san_dns:other.example" },
+		"wrong client id scheme":       func(v *model.Verifier) { v.ClientIDScheme = "did" },
+		"no systems":                   func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.SystemIDValues = nil },
+		"unknown system":               func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.SystemIDValues[0] = "unknown" },
+		"backend without a system":     func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.ProofBackendValues[0] = "vega-v1" },
+		"ambiguous filters":            func(v *model.Verifier) { v.PreferredVPFormats.ZkpReq.ProofSystemValues = []string{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := v2Example(t)

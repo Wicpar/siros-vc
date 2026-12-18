@@ -1108,14 +1108,11 @@ func (c *Client) verifyPresentedScopes(ctx context.Context, authCtx *cache.Autho
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			credentials, err := c.verifyCircuitZkScope(ctx, authCtx, vpResponse, scope, query, dcapi, responseURI)
+			credentials, format, err := c.verifyCircuitZkScope(ctx, authCtx, vpResponse, scope, query, dcapi, responseURI)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			scopeFormats[scope] = FormatMDocZK
-			if c.nymV2 != nil {
-				scopeFormats[scope] = FormatZkpReq
-			}
+			scopeFormats[scope] = format
 			scopeCredentials[scope] = append(scopeCredentials[scope], credentials...)
 			continue
 		}

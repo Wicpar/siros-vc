@@ -997,33 +997,38 @@ build-verifier-zknative: bbs-native-lib-ensure zk-native-lib-ensure zk-native-li
 	$(info Building verifier with native ZK/PPID proof verification)
 	$(CGO_ENABLED_DYNAMIC) GOOS=$(BUILD_OS) GOARCH=$(BUILD_ARCH) \
 		CGO_CFLAGS="-I$(CURDIR)/$(ZK_CRED_LONGFELLOW_STAGE)/include" \
-		CGO_LDFLAGS="-L$(CURDIR)/$(ZK_CRED_LONGFELLOW_STAGE)/lib -lzk_cred_longfellow" \
+		CGO_LDFLAGS="$(CGO_LDFLAGS) -L$(CURDIR)/$(ZK_CRED_LONGFELLOW_STAGE)/lib -lzk_cred_longfellow" \
 		go build -tags $(ZKNATIVE_TAG),$(BBSNATIVE_TAG) $(BUILD_FLAGS) -o ./bin/$(NAME)_verifier-zknative \
 		$(LDFLAGS_DYNAMIC) ./cmd/verifier/
 	@echo "Run with: LD_LIBRARY_PATH=$(ZKNATIVE_LD_PATH) ./bin/$(NAME)_verifier-zknative"
 
-# Build the pinned verifier by default. NYMV2_ROOT selects a local wallet source kit.
-# NYMV2_BUNDLE=0 leaves the four checked circuit archives outside the binary.
-NYMV2_ROOT ?=
+# wallet-core supplies one host-native bundle. The Go import is pinned in go.mod.
+ZKP_GO_BUNDLE ?= $(CURDIR)/third_party/siros-zkp-go-ffi
+override ZKP_GO_BUNDLE := $(abspath $(ZKP_GO_BUNDLE))
 NYMV2_BUNDLE ?= 1
-NYMV2_TAGS = nymv2$(if $(filter 1,$(NYMV2_BUNDLE)), nymv2bundle)
-NYMV2_TARGET ?= $(CURDIR)/bin/nymv2-target
+export ZKP_GO_BUNDLE NYMV2_BUNDLE
+comma := ,
+NYMV2_TAGS = nymv2$(if $(filter 1,$(NYMV2_BUNDLE)),$(comma)nymv2bundle)
+NYMV2_LINK = -L$(ZKP_GO_BUNDLE)/lib
+.PHONY: zk-native-lib-v2-staged build-verifier-nymv2 test-nymv2
 
-.PHONY: nymv2-lib build-verifier-nymv2 test-nymv2
-nymv2-lib: _check-native-host
-ifneq ($(strip $(NYMV2_ROOT)),)
-	cd "$(NYMV2_ROOT)/wallet/proving" && cargo build --locked --release -p siros-nym-v2 --target-dir "$(abspath $(NYMV2_TARGET))"
-else
-	./internal/nymauth/v2/build.sh "$(abspath $(NYMV2_TARGET))"
+zk-native-lib-v2-staged: _check-native-host
+	@test -f "$(ZKP_GO_BUNDLE)/lib/libsiros_zkp_go_ffi.a" || { echo "Set ZKP_GO_BUNDLE to the wallet-core go-cabi directory" >&2; exit 1; }
+	@version=$$(go list -m -f '{{.Version}}' github.com/sirosfoundation/siros-wallet-core/proving) && \
+		test "$${version##*-}" = "$$(cut -c1-12 "$(ZKP_GO_BUNDLE)/REVISION")" || { echo "wallet-core bundle differs from go.mod" >&2; exit 1; }
+	@cd "$(ZKP_GO_BUNDLE)" && { if command -v sha256sum >/dev/null; then sha256sum --check --quiet SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi; }
+
+build-verifier-nymv2: zk-native-lib-v2-staged ## Build with only the wallet-core ZK backend
+	$(CGO_ENABLED_DYNAMIC) CGO_LDFLAGS="$(NYMV2_LINK)" go build -tags "$(NYMV2_TAGS)" $(LDFLAGS_DYNAMIC) -o bin/$(NAME)_verifier-nymv2 ./cmd/verifier/
+
+test-nymv2: zk-native-lib-v2-staged ## Check Wasm presentations through the service
+	$(CGO_ENABLED_DYNAMIC) CGO_LDFLAGS="$(NYMV2_LINK)" go test -count=1 -tags "$(NYMV2_TAGS)" ./internal/nymauth/... ./internal/verifier/apiv1 ./internal/configuration ./pkg/openid4vp
+
+ifeq ($(WITH_NYMV2),1)
+test-zknative build-verifier-zknative: zk-native-lib-v2-staged
+test-zknative build-verifier-zknative: ZKNATIVE_TAG = zknative,$(NYMV2_TAGS)
+test-zknative build-verifier-zknative: export CGO_LDFLAGS += $(NYMV2_LINK)
 endif
-	@mkdir -p bin
-	cp "$(NYMV2_TARGET)/release/libsiros_nym_v2.a" bin/libsiros_nym_v2.a
-
-build-verifier-nymv2: nymv2-lib ## Build the native experimental v2 verifier (NYMV2_BUNDLE=0 for sidecars)
-	$(CGO_ENABLED_DYNAMIC) go build -tags "$(NYMV2_TAGS)" $(LDFLAGS_DYNAMIC) -o bin/$(NAME)_verifier-nymv2 ./cmd/verifier/
-
-test-nymv2: nymv2-lib ## Exercise the Wasm fixtures and verifier integration
-	$(CGO_ENABLED_DYNAMIC) go test -count=1 -tags "$(NYMV2_TAGS)" ./pkg/nymv2 ./internal/nymauth/circuits ./internal/verifier/apiv1 ./internal/configuration ./pkg/openid4vp
 
 build-zkvegaverifyworker: bbs-native-lib-ensure zk-native-lib-vega-ensure ## Build the isolated Vega ZK-verify subprocess worker
 	$(info Building zkvegaverifyworker)

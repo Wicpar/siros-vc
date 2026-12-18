@@ -6,7 +6,7 @@ import (
 	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"github.com/sirosfoundation/siros-vc/pkg/claimpath"
@@ -32,7 +32,7 @@ import (
 	"github.com/sirosfoundation/siros-vc/pkg/jose"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
-	"github.com/sirosfoundation/siros-vc/pkg/nymv2"
+
 	"github.com/sirosfoundation/siros-vc/pkg/oauth2"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	"github.com/sirosfoundation/siros-vc/pkg/pki"
@@ -64,12 +64,7 @@ type Client struct {
 	// circuit_zk presentation is refused without it: nothing outside
 	// the allowlist is ever loaded.
 	nymAuthCircuits *circuits.Allowlist
-
-	// v2 accepts only pinned 0.7 offers. A legacy verifier never falls
-	// through to this path after a parsing or verification failure.
-	nymV2 interface {
-		Verify(context.Context, nymv2.Request, json.RawMessage) (nymv2.Result, error)
-	}
+	zkBackends      map[string]circuitZkBackend
 
 	// nymAuthVerifiers caches one loaded circuit per build - proof
 	// system, pseudonym configuration AND issuer algorithm, which is
@@ -165,17 +160,12 @@ func New(ctx context.Context, db *db.Service, notify *notify.Service, cacheServi
 	// discovering that from a refused proof tells an operator nothing
 	// about the configuration. Config load already checks the same
 	// thing; this is where the resolved value is kept.
-	if options := c.cfg.Verifier.NymAuth; options.Enable && options.V2 != nil {
-		c.nymV2, err = circuits.NewV2(ctx, c.cfg.Verifier)
+	if c.cfg.Verifier.NymAuth.Enable {
+		c.nymAuthCircuits, err = circuits.NewVerifierAllowlist(ctx, c.cfg.Verifier)
 		if err != nil {
 			return nil, err
 		}
-		c.log.Info("nym_auth v2 verification enabled", "allowed", c.offeredZkpReqSystemIDs())
-	} else if options.Enable {
-		c.nymAuthCircuits, err = circuits.NewAllowlist(c.cfg.Verifier.NymAuth.Circuits)
-		if err != nil {
-			return nil, err
-		}
+		c.registerCircuitBackends()
 		c.log.Info("nym_auth verification enabled", "allowed", c.nymAuthCircuits.Allowed())
 	}
 

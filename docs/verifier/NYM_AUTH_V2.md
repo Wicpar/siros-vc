@@ -1,8 +1,17 @@
 # Experimental Longfellow v2 verification
 
-From the repository root, run `make test-nymv2 build-verifier-nymv2`. This produces `bin/vc_verifier-nymv2` with all four pinned circuit archives. The first build needs Git, tar, Bash, Go, a C compiler, rustup and network access. The [native build](../../internal/nymauth/v2/README.md) fetches pinned public sources. The wallet and a running issuer are unnecessary for these tests.
+VC imports [wallet-core’s Go verifier](https://github.com/sirosfoundation/siros-wallet-core/tree/da155b8bcd816f5e371427619350c8b706328fbd/proving/siros-zkp-go-ffi). CI uses its pinned workflow and passes the ready-built bundle to the verifier job. VC checks the revision against `go.mod` and verifies the bundle checksums before linking.
 
-For external files, build with `NYMV2_BUNDLE=0`, copy the archives from `pkg/nymv2/circuits` into a directory, and set `v2: {circuit_dir: /etc/vc/nym-v2}`. The verifier checks the size and SHA-256 of every enabled archive before accepting traffic.
+For local builds, point `ZKP_GO_BUNDLE` at the matching core checkout’s `target/go-cabi` directory. The default is `third_party/siros-zkp-go-ffi`. The wallet-core backend needs Go, cgo, a C linker and the matching native bundle.
+
+```sh
+export ZKP_GO_BUNDLE=/path/to/siros-wallet-core/target/go-cabi
+make test-nymv2 build-verifier-nymv2
+# Include Longfellow v1, Vega and BBS in the same verifier
+make build-verifier-zknative WITH_NYMV2=1
+```
+
+By default, the binary embeds the four LFC3 archives. For external circuits, add `NYMV2_BUNDLE=0` and set `v2: {circuit_dir: /etc/vc/nym-v2}`. Use the files from `$ZKP_GO_BUNDLE/artifacts/longfellow-v2`. Each enabled circuit is pinned and checked before startup.
 
 Merge this example into the verifier configuration. Use your own public URL, PDP and issuer-approved credential metadata. The `nym_auth` scope refers to an mdoc in `common.credential_metadata`. Set the source document type there. For PID credentials use the PID scope and only the appropriate item circuits.
 
@@ -53,4 +62,6 @@ The service checks the session's original offer, the active allowlist, the reque
 
 The age-only preset proves the SSC birth-date commitment and emits `age_check: true` without a pseudonym. The other preset returns a base64url pseudonym under `nym`. Both include `circuit_id`, `proof_system` and `proof_time`. Each credential query may request one presentation and at most one age predicate. When a request uses `_req_sets`, the result includes the verified `req_set` index. For OIDC claim mappings, use the DCQL query ID and the flat path `[age_check]` or `[nym]`. Never authorize from a decoded wallet result before proof verification.
 
-V2 is an explicit mode per verifier. Use a separate deployment for [legacy verification](NYM_AUTH_VERIFICATION.md). Leave out legacy `circuits.allow` and `validate: nym_auth` in the v2 configuration. The profile validator checks an older request grammar. The V2 proof library validates the 0.7 query directly. The item circuits require conforming issuer layout and uniqueness guarantees. These experimental profiles need independent review before production deployment.
+To enable [Longfellow v1 or Vega](NYM_AUTH_VERIFICATION.md) alongside v2, retain their `circuits.allow` entries and add their system IDs and backend names to the offer. Use the signed request’s client ID for `verifier_id`. Each presentation selects exactly one enabled backend. A failure ends verification. The older `validate: nym_auth` preset grammar applies to v1 requests. Wallet-core checks the 0.7 query directly.
+
+Item proofs depend on conforming issuer layout and uniqueness. Independent validation remains open for all v2 circuits.

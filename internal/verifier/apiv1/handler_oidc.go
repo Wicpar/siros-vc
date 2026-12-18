@@ -946,9 +946,9 @@ func (c *Client) ProcessDirectPost(ctx context.Context, req *DirectPostRequest) 
 	if vpResponse.VPToken == nil && vpToken != "" {
 		vpResponse.VPToken = map[string][]string{"_default": {vpToken}}
 	}
-	walletSession, err := c.v2OIDCSession(session, encryptedVPToken != "")
+	walletSession, err := c.zkOIDCSession(session, encryptedVPToken != "")
 	if err != nil {
-		c.log.Error(err, "cannot resolve nym_auth v2 wallet session")
+		c.log.Error(err, "cannot resolve zkp_req wallet session")
 		return nil, ErrInvalidVP
 	}
 	scopeCredentials, scopeFormats, presentedJTIs, err := c.verifyPresentedScopes(ctx, walletSession, vpResponse, false)
@@ -1416,4 +1416,36 @@ func buildOpenID4VPAuthzRequest(publicURL, sessionID, clientID string) (string, 
 	q.Set("client_id", clientID)
 	q.Set("request_uri", requestObjectPath)
 	return "openid4vp://cb?" + q.Encode(), q, nil
+}
+
+// The RP's OAuth client_id and nonce are unrelated to the wallet challenge.
+// The OIDC endpoint caches its encryption key by session ID. Only the local
+// verification copy uses the wallet-facing inputs.
+func (c *Client) zkOIDCSession(session *cache.AuthorizationContext, encrypted bool) (*cache.AuthorizationContext, error) {
+	if len(c.zkBackends) == 0 || session.DCQLQuery == nil {
+		return session, nil
+	}
+	for _, query := range session.DCQLQuery.Credentials {
+		if !openid4vp.IsZkpReqFormat(query.Format) {
+			continue
+		}
+		if !encrypted || session.RequestObjectNonce == "" || c.cfg.Verifier.OIDCRelyingPartyResponseMode() != openid4vp.ResponseModeDirectPostJWT {
+			return nil, errors.New("zkp_req requires the encrypted OIDC request-object session")
+		}
+		clientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
+		if err != nil {
+			return nil, err
+		}
+		responseURI, err := url.JoinPath(c.cfg.Verifier.PublicURL, "/verification/oidc-direct_post")
+		if err != nil {
+			return nil, err
+		}
+		wallet := *session
+		wallet.ResponseMode = openid4vp.ResponseModeDirectPostJWT
+		wallet.Nonce, wallet.ClientID = session.RequestObjectNonce, clientID
+		wallet.EphemeralEncryptionKeyID = session.SessionID
+		wallet.ZkResponseURI = responseURI
+		return &wallet, nil
+	}
+	return session, nil
 }

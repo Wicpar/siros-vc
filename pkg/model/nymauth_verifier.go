@@ -18,7 +18,7 @@ type NymAuthVerifier struct {
 	// pseudonym to this Verifier.
 	//
 	// For v2 this is an optional additional pin on the signed request's client_id.
-	// For legacy systems it is configured independently. Rulebook v0.4
+	// Longfellow v1 and Vega require a configured value. Rulebook v0.4
 	// defines exactly two forms and the whole string is hashed,
 	// prefix included:
 	//
