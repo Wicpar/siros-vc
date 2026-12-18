@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	nymv2 "github.com/sirosfoundation/siros-wallet-core/proving/nymauth"
 )
@@ -66,6 +67,8 @@ func NewVerifierAllowlist(ctx context.Context, cfg *model.Verifier) (*Allowlist,
 			ids = append(ids, id)
 		} else if !allowed[id] {
 			return nil, fmt.Errorf("no allowed circuit for %q", id)
+		} else if !verifier.NativeAvailable {
+			return nil, fmt.Errorf("advertising %q alongside wallet-core requires the zknative build tag", id)
 		}
 	}
 	for _, backend := range offer.Backends() {
@@ -77,7 +80,7 @@ func NewVerifierAllowlist(ctx context.Context, cfg *model.Verifier) (*Allowlist,
 		return nil, fmt.Errorf("verifier.nym_auth.v2 requires an offered v2 system and matching backend")
 	}
 	if !nymv2.Available() {
-		return nil, fmt.Errorf("verifier.nym_auth.v2 requires the nymv2 build tag and cgo")
+		return nil, fmt.Errorf("verifier.nym_auth.v2 requires the nymv2 build tag, cgo and a supported CPU")
 	}
 	var loader nymv2.Loader
 	if dir := options.V2.CircuitDir; dir != "" {

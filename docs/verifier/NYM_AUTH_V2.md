@@ -1,8 +1,10 @@
 # Experimental Longfellow v2 verification
 
-VC imports [wallet-core’s Go verifier](https://github.com/sirosfoundation/siros-wallet-core/tree/da155b8bcd816f5e371427619350c8b706328fbd/proving/siros-zkp-go-ffi). CI uses its pinned workflow and passes the ready-built bundle to the verifier job. VC checks the revision against `go.mod` and verifies the bundle checksums before linking.
+VC imports [wallet-core’s Go verifier](https://github.com/sirosfoundation/siros-wallet-core/tree/9409fbdbd32333531471e7761f0ab6168ed0d7b2/proving/siros-zkp-go-ffi). CI uses its pinned workflow and passes the ready-built bundle to the verifier job. VC checks the revision against `go.mod` and verifies the bundle checksums before linking.
 
-For local builds, point `ZKP_GO_BUNDLE` at the matching core checkout’s `target/go-cabi` directory. The default is `third_party/siros-zkp-go-ffi`. The wallet-core backend needs Go, cgo, a C linker and the matching native bundle.
+The image workflow stages `siros-zkp-go-linux-amd64` or `siros-zkp-go-linux-arm64` from the pinned core workflow in `third_party/siros-zkp-go-ffi`. The verifier links the matching archive with Longfellow v1 and Vega and embeds the four circuits. Activation requires explicit configuration. Linux arm64 requires AES, PMULL and SHA2.
+
+For local builds, use that same directory or point `ZKP_GO_BUNDLE` at a matching core checkout’s `target/go-cabi`. The [core build instructions](https://github.com/sirosfoundation/siros-wallet-core/tree/9409fbdbd32333531471e7761f0ab6168ed0d7b2/proving/siros-zkp-go-ffi#go-verifier-bundle) cover producing it from the pinned repository. With a staged bundle VC needs Go, cgo and a C linker.
 
 ```sh
 export ZKP_GO_BUNDLE=/path/to/siros-wallet-core/target/go-cabi
@@ -10,6 +12,8 @@ make test-nymv2 build-verifier-nymv2
 # Include Longfellow v1, Vega and BBS in the same verifier
 make build-verifier-zknative WITH_NYMV2=1
 ```
+
+For a local container, stage the bundle in the default directory and run `make docker-build-verifier WITH_NYMV2=1`. The standalone `build-verifier-nymv2` binary refuses a mixed offer at startup.
 
 By default, the binary embeds the four LFC3 archives. For external circuits, add `NYMV2_BUNDLE=0` and set `v2: {circuit_dir: /etc/vc/nym-v2}`. Use the files from `$ZKP_GO_BUNDLE/artifacts/longfellow-v2`. Each enabled circuit is pinned and checked before startup.
 

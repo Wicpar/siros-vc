@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirosfoundation/siros-vc/internal/nymauth"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
 	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 	nymv2 "github.com/sirosfoundation/siros-wallet-core/proving/nymauth"
@@ -49,18 +50,25 @@ func TestV2Guide(t *testing.T) {
 		require.ErrorContains(t, checkNymAuthVerifier(cfg), "nymv2 build tag")
 		return
 	}
-	cfg.Verifier.NymAuth.V2.CircuitDir = filepath.Join(os.Getenv("ZKP_GO_BUNDLE"), "artifacts", "longfellow-v2")
-	require.NoError(t, checkNymAuthVerifier(cfg))
-	// Configurable and wallet-core builds must coexist in one offer.
-	cfg.Verifier.NymAuth.Circuits = nymAuthCfg(t).Verifier.NymAuth.Circuits
-	cfg.Verifier.NymAuth.VerifierID = "x509_san_dns:rp.example.com"
-	offer.SystemIDValues = append(offer.SystemIDValues, nymauth.SystemLongfellowNymAuth)
-	offer.ProofBackendValues = append(offer.ProofBackendValues, nymauth.ProofSystemLongfellow)
+	sidecars := filepath.Join(os.Getenv("ZKP_GO_BUNDLE"), "artifacts", "longfellow-v2")
+	cfg.Verifier.NymAuth.V2.CircuitDir = sidecars
 	require.NoError(t, checkNymAuthVerifier(cfg))
 	cfg.Verifier.NymAuth.V2 = nil
 	require.Error(t, checkNymAuthVerifier(cfg), "advertised a disabled v2 backend")
 	cfg.Verifier.NymAuth.V2 = &model.NymAuthV2{CircuitDir: t.TempDir()}
 	require.ErrorIs(t, checkNymAuthVerifier(cfg), nymv2.ErrCircuit)
+	cfg.Verifier.NymAuth.V2.CircuitDir = sidecars
+
+	// Never advertise a mixed offer from the wallet-core-only binary.
+	cfg.Verifier.NymAuth.Circuits = nymAuthCfg(t).Verifier.NymAuth.Circuits
+	cfg.Verifier.NymAuth.VerifierID = "x509_san_dns:rp.example.com"
+	offer.SystemIDValues = append(offer.SystemIDValues, nymauth.SystemLongfellowNymAuth)
+	offer.ProofBackendValues = append(offer.ProofBackendValues, nymauth.ProofSystemLongfellow)
+	if verifier.NativeAvailable {
+		require.NoError(t, checkNymAuthVerifier(cfg))
+	} else {
+		require.ErrorContains(t, checkNymAuthVerifier(cfg), "zknative build tag")
+	}
 }
 
 func TestV2ConfigurationRefusals(t *testing.T) {

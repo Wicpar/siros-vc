@@ -211,7 +211,9 @@ help: ## Show this help message
 	$(info   make test-zknative            - Run the zknative tests (pkg/mdoc, internal/nymauth)   (requires zk-native-lib zk-native-lib-vega))
 	$(info )
 	$(info Local dev binaries (native ZK, produced outside the Docker image):)
-	$(info   make build-verifier-zknative  - Build the verifier binary with zknative to ./bin (dynamic-libc, needs LD_LIBRARY_PATH))
+	$(info   make test-nymv2               - Test the staged wallet-core bundle (see docs/verifier/NYM_AUTH_V2.md))
+	$(info   make build-verifier-nymv2     - Build with wallet-core alone, NYMV2_BUNDLE=0 for external circuits)
+	$(info   make build-verifier-zknative  - Build with Longfellow and Vega, add WITH_NYMV2=1 for wallet-core)
 	$(info   make build-zkvegaverifyworker - Build the isolated Vega ZK-verify subprocess worker to ./bin)
 	$(info )
 	$(info OpenID Conformance Suite:)
@@ -634,7 +636,7 @@ test-zknative: bbs-native-lib-staged zk-native-lib-staged zk-native-lib-vega-sta
 	@# without its proof being looked at - the stub refuses everything,
 	@# so no default-build test can reach that code.
 	CGO_ENABLED=1 LD_LIBRARY_PATH=$(ZKNATIVE_LD_PATH) \
-		go test -tags $(ZKNATIVE_TAG),$(BBSNATIVE_TAG) -v ./pkg/mdoc/... ./internal/nymauth/... ./internal/verifier/...
+		go test -tags $(ZKNATIVE_TAG),$(BBSNATIVE_TAG) -v ./pkg/mdoc/... ./internal/nymauth/... ./internal/verifier/... ./internal/configuration
 
 # DIDComm v2.1 Test targets
 test-didcomm: ## Test DIDComm v2.1 implementation
@@ -1046,15 +1048,14 @@ build-zkvegaverifyworker: bbs-native-lib-ensure zk-native-lib-vega-ensure ## Bui
 
 docker-build: $(addprefix docker-build-,$(SERVICES)) ## Build all Docker images
 
-# The Dockerfile itself fetches and builds the native libraries inside the
-# builder stage (see dockerfiles/worker), so no host-side staging prereq
-# fires here. Verifier picks up Longfellow + Vega via the runtime-verifier
-# stage; other workers use the plain runtime stage.
+# The verifier builds Longfellow and Vega inside the builder. WITH_NYMV2=1
+# also links the core bundle staged in third_party for the target platform.
 define DOCKER_BUILD_WORKER_TEMPLATE
 docker-build-$(1): _check-reserved-tag $$(GOBUILD_PREREQ) ## Build Docker image for $(1)
 	$$(info Docker Building $(1) with tag: $$(VERSION))
 	docker build --build-arg SERVICE_NAME=$(1) \
 		--target $$(if $$(filter verifier,$(1)),runtime-verifier,runtime) \
+		$$(if $$(filter verifier,$(1)),--build-arg WITH_NYMV2=$$(WITH_NYMV2)) \
 		$$(if $$(filter apigw,$(1)),--build-arg BUILDTAG=$$(VERSION)) \
 		--build-arg GOBUILD_IMAGE=$$(GOBUILD_IMAGE) \
 		--tag $$(call docker-tag,$(1),$$(VERSION)) \
