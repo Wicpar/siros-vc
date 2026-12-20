@@ -88,6 +88,17 @@ func (c *Client) credentialSigningAlgsFromIssuer(ctx context.Context) []string {
 	// up does not cancel the answer every other caller is waiting for. Its
 	// own deadline is credentialSigningAlgTimeout, set below.
 	shared := cache.group.DoChan(credentialSigningAlgGroupKey, func() (any, error) {
+		// Freshness is read again here, inside the group, because the
+		// check above and the registration below are not one step. A
+		// caller that found the cache cold can lose the processor
+		// there; by the time it registers, the lookup it meant to join
+		// has filled the cache and left the group, so it is given a
+		// group of its own. Without this it would spend a second RPC
+		// on an answer already in hand - which is the burst this
+		// coalescing exists to prevent, one caller smaller.
+		if algs, ok := cache.fresh(); ok {
+			return algs, nil
+		}
 		return c.resolveCredentialSigningAlgs(context.WithoutCancel(ctx)), nil
 	})
 
