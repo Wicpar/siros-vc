@@ -330,7 +330,7 @@ func issuerSignedElements(t *testing.T, credential string) (string, map[string]a
 	document := response.Documents[0]
 
 	verifier, err := mdoc.NewVerifier(mdoc.VerifierConfig{
-		TrustEvaluator:      &trust.AllowAllEvaluator{},
+		TrustEvaluator: &trust.AllowAllEvaluator{},
 	})
 	require.NoError(t, err)
 	_, verified, err := verifier.VerifyIssuerSigned(&document.IssuerSigned, document.DocType)
