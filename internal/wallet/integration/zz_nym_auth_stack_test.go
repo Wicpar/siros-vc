@@ -331,7 +331,6 @@ func issuerSignedElements(t *testing.T, credential string) (string, map[string]a
 
 	verifier, err := mdoc.NewVerifier(mdoc.VerifierConfig{
 		TrustEvaluator:      &trust.AllowAllEvaluator{},
-		SkipRevocationCheck: true,
 	})
 	require.NoError(t, err)
 	_, verified, err := verifier.VerifyIssuerSigned(&document.IssuerSigned, document.DocType)

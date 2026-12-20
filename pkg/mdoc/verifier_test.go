@@ -230,7 +230,6 @@ func TestVerifier_VerifyDeviceResponse(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -257,7 +256,6 @@ func TestVerifier_VerifyDocument(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -299,7 +297,6 @@ func TestVerifier_VerifyDocument_InvalidVersion(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -320,7 +317,6 @@ func TestVerifier_VerifyDocument_InvalidStatus(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -341,7 +337,6 @@ func TestVerifier_VerifyDocument_DocumentErrors(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -380,7 +375,6 @@ func TestVerifier_UntrustedIssuer(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      untrustedEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -436,7 +430,6 @@ func TestVerifier_MSOSignatureFailure(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -479,7 +472,6 @@ func TestVerificationResult_ExtractElements(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -508,7 +500,6 @@ func TestVerificationResult_GetElement(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -536,7 +527,6 @@ func TestVerificationResult_GetMDocElements(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -565,7 +555,6 @@ func TestVerificationResult_VerifyAgeOver(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -764,7 +753,6 @@ func TestVerifier_VerifyIssuerSigned(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -805,7 +793,6 @@ func TestVerifier_WithCustomClock(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 		Clock:               futureClock,
 	})
 	if err != nil {
@@ -840,7 +827,6 @@ func TestVerifier_ConfiguredIssuerURLOverridesCertificateSAN(t *testing.T) {
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      recorder,
 		IssuerURL:           configuredIssuerURL,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -876,7 +862,6 @@ func TestVerifier_IssuerURLExtractedFromCertificateSANWhenNotConfigured(t *testi
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      recorder,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)

@@ -699,7 +699,6 @@ func TestVerifier_VerifyDeviceAuth_Signature(t *testing.T) {
 
 	verifier, err := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -721,7 +720,6 @@ func TestVerifier_VerifyDeviceAuth_NoDeviceAuth(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Create document without device auth
@@ -791,7 +789,6 @@ func TestVerifier_VerifyDeviceAuth_WrongKey(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Should fail - device signed with different key than MSO declares
@@ -842,7 +839,6 @@ func TestVerifier_VerifyDeviceAuth_MACRequiresSessionKey(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Should fail - MAC verification needs session key
@@ -889,7 +885,6 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Verify with session key
@@ -932,7 +927,6 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey_WrongKey(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Verify with wrong key - should fail
@@ -957,7 +951,6 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey_NoMAC(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Should fail - no MAC present
@@ -1005,7 +998,6 @@ func TestVerifier_VerifyDeviceAuth_InvalidDeviceKey(t *testing.T) {
 
 	verifier, _ := NewVerifier(VerifierConfig{
 		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
 	})
 
 	// Should fail - invalid device key in MSO
