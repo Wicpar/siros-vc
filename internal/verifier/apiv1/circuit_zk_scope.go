@@ -198,12 +198,20 @@ func (c *Client) verifyCircuitProofs(ctx context.Context, scope string, input ve
 			err := &openid4vp.ZkpReqResponseError{Reason: openid4vp.ReasonSystemIDNotOffered, Detail: "presentation has no matching offered backend"}
 			return nil, "", c.zkpReqError(scope, "zkp_req presentation refused", err)
 		}
+		fields := []any{"system_id", id}
+		if t, err := proof.ClaimedProofTime(); err == nil {
+			fields = append(fields, "t", t.UTC().Format(openid4vp.ProofTimeLayout), "t_source", proofTimeSource)
+			c.log.Debug("zkp_req proof time", append([]any{"scope", scope}, fields...)...)
+		}
 		result, err := backend.verify(ctx, input, proof)
 		if errors.Is(err, verifier.ErrProofRejected) {
 			err = refuseZkpReq(CodeZkpReqProofDidNotVerify, "the nym_auth presentation was refused", err)
 		}
 		if err != nil {
-			return nil, "", c.zkpReqError(scope, "zkp_req proof did not verify", err, "system_id", id)
+			if failed, ok := errors.AsType[*circuitProofFailure](err); ok {
+				fields = append(fields, "issuer_key", failed.issuerKey)
+			}
+			return nil, "", c.zkpReqError(scope, "zkp_req proof did not verify", err, fields...)
 		}
 		if result.SystemID != id {
 			return nil, "", c.zkpReqError(scope, "zkp_req backend mismatch", errors.New("verified a different system"))
@@ -228,6 +236,15 @@ func (c *Client) verifyCircuitProofs(ctx context.Context, scope string, input ve
 	return credentials, format, nil
 }
 
+// Keep the trusted key thumbprint in server logs and preserve the original
+// error for refusal classification.
+type circuitProofFailure struct {
+	error
+	issuerKey string
+}
+
+func (e *circuitProofFailure) Unwrap() error { return e.error }
+
 func (c *Client) verifyNativeCircuit(ctx context.Context, in verifier.PresentationRequest, proof openid4vp.EncodedZkpPresentation) (verifier.VerifiedPresentation, error) {
 	var empty verifier.VerifiedPresentation
 	presentation, err := proof.Validate(in.Offer)
@@ -246,7 +263,7 @@ func (c *Client) verifyNativeCircuit(ctx context.Context, in verifier.Presentati
 	}
 	verified, err := c.verifyCircuitZkPresentation(ctx, presentation, session, in.Query.Req, key)
 	if err != nil {
-		return empty, err
+		return empty, &circuitProofFailure{err, issuerKeyThumbprint(key)}
 	}
 	c.log.Info("zkp_req proof verified", "system_id", presentation.SystemID, "issuer_key", issuerKeyThumbprint(key),
 		"t", session.Now.UTC().Format(openid4vp.ProofTimeLayout), "t_source", session.NowSource)

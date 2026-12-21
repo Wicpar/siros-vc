@@ -166,6 +166,20 @@ type EncodedZkpPresentation struct {
 	members map[string]cbor.RawMessage
 }
 
+// ClaimedProofTime reads the canonical timestamp for diagnostics. Only
+// successful verification binds this value to the presentation.
+func (p EncodedZkpPresentation) ClaimedProofTime() (time.Time, error) {
+	text, err := decodeProofTimeTDate(p.members["proof_time"])
+	if err != nil {
+		return time.Time{}, err
+	}
+	parsed, err := ParseProofTime(text)
+	if err != nil {
+		return time.Time{}, refuse(ReasonProofTimeForm, "%v", err)
+	}
+	return parsed, nil
+}
+
 // SystemID is an untrusted routing hint. A malformed ID cannot select a backend.
 func (p EncodedZkpPresentation) SystemID() string {
 	var id string
@@ -288,7 +302,7 @@ func (p EncodedZkpPresentation) Validate(request ZkpReqRequest) (ZkpPresentation
 	}
 	presentation.IssuerKeySet = keySet
 
-	rawProofTime, carriesProofTime := members["proof_time"]
+	_, carriesProofTime := members["proof_time"]
 	if !carriesProofTime {
 		if request.SourceFormat == SourceFormatMsoMdoc {
 			// Every approved mso_mdoc circuit checks the MSO validity
@@ -297,16 +311,12 @@ func (p EncodedZkpPresentation) Validate(request ZkpReqRequest) (ZkpPresentation
 				"proof_time is required for source_format %q", SourceFormatMsoMdoc)
 		}
 	} else {
-		text, err := decodeProofTimeTDate(rawProofTime)
+		parsed, err := p.ClaimedProofTime()
 		if err != nil {
 			return ZkpPresentation{}, err
 		}
-		parsed, formErr := ParseProofTime(text)
-		if formErr != nil {
-			return ZkpPresentation{}, refuse(ReasonProofTimeForm, "%v", formErr)
-		}
 		presentation.ProofTime = parsed
-		presentation.ProofTimeText = text
+		presentation.ProofTimeText = parsed.Format(ProofTimeLayout)
 		presentation.HasProofTime = true
 	}
 

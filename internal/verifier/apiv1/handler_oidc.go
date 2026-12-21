@@ -1468,10 +1468,10 @@ func (c *Client) zkOIDCSession(session *cache.AuthorizationContext, encrypted bo
 		if !openid4vp.IsZkpReqFormat(query.Format) {
 			continue
 		}
-		if !encrypted || session.RequestObjectNonce == "" || c.cfg.Verifier.OIDCRelyingPartyResponseMode() != openid4vp.ResponseModeDirectPostJWT {
+		if !encrypted || c.cfg.Verifier.OIDCRelyingPartyResponseMode() != openid4vp.ResponseModeDirectPostJWT {
 			return nil, errors.New("zkp_req requires the encrypted OIDC request-object session")
 		}
-		clientID, err := c.cfg.Verifier.VerifierClientID(c.pkiSigningCert)
+		clientID, nonce, err := c.requestObjectBinding(session)
 		if err != nil {
 			return nil, err
 		}
@@ -1481,7 +1481,7 @@ func (c *Client) zkOIDCSession(session *cache.AuthorizationContext, encrypted bo
 		}
 		wallet := *session
 		wallet.ResponseMode = openid4vp.ResponseModeDirectPostJWT
-		wallet.Nonce, wallet.ClientID = session.RequestObjectNonce, clientID
+		wallet.Nonce, wallet.ClientID = nonce, clientID
 		wallet.EphemeralEncryptionKeyID = session.SessionID
 		wallet.ZkResponseURI = responseURI
 		return &wallet, nil
