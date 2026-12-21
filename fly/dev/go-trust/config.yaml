@@ -18,6 +18,11 @@ registries:
     refresh_interval: "1h"
     # Every list must verify against the pinned signers in this bundle (built with bin/lol).
     verify_jws: true
+    # go-trust defaults this to "warn", which accepts a revoked certificate
+    # and one whose status cannot be determined, and reports them. That
+    # default exists so an upgrade changes nothing; it is not what we want.
+    # "fail" denies both.
+    revocation_mode: fail
     trust_anchor_bundle: "/trust-anchors.pem"
     # A chain is only accepted for the roles mapped here; unmapped actions are denied.
     require_role: true
