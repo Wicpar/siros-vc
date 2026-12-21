@@ -39,7 +39,8 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 		Req:  []openid4vp.ReqItem{{FnID: openid4vp.FunctionAgeCheck, Params: map[string]any{"range": "16+"}}},
 	}
 	rp := &cache.AuthorizationContext{
-		SessionID: "reader", ClientID: "rp", Nonce: "oidc-nonce", RequestObjectNonce: "issued-wallet-challenge",
+		SessionID: "reader", ClientID: "rp", Nonce: "oidc-nonce",
+		RequestObjectClientID: "x509_san_dns:advertised.example", RequestObjectNonce: "issued-wallet-challenge",
 		Scopes: []string{"proof"}, ScopeQueryIDs: map[string]string{"proof": "age"},
 		DCQLQuery:              &openid4vp.DCQL{Credentials: []openid4vp.CredentialQuery{query}},
 		OfferedZkpReqSystemIDs: c.offeredZkpReqSystemIDs(), OfferedZkpReqProofSystems: c.offeredZkpReqProofSystems(),
@@ -59,7 +60,7 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	var transcript []byte
 	probe := v2Probe(func(req nymv2.Request, token []byte) nymv2.Result {
 		require.Equal(t, wire, token)
-		require.Equal(t, "x509_san_dns:verifier.example.com", req.VerifierID)
+		require.Equal(t, rp.RequestObjectClientID, req.VerifierID)
 		require.NotContains(t, string(req.Query), "return")
 		require.Equal(t, transcript, req.Transcript)
 		return nymv2.Result{System: nymv2.ItemAge, ProofTime: time.Now(), Satisfied: []string{"age_check"}, ReqSet: new(0)}
@@ -67,10 +68,19 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	c.zkBackends = map[string]circuitZkBackend{nymv2.ItemAge: {FormatZkpReq, verifier.NewLongfellowV2(probe, "", time.Minute, 5*time.Minute, c.authorizeDocumentSigner)}}
 	_, err = c.zkOIDCSession(rp, false)
 	require.Error(t, err)
+	missing := *rp
+	missing.RequestObjectClientID = ""
+	_, err = c.zkOIDCSession(&missing, true)
+	require.Error(t, err)
+	missing = *rp
+	missing.RequestObjectNonce = ""
+	_, err = c.zkOIDCSession(&missing, true)
+	require.Error(t, err)
 	wallet, err := c.zkOIDCSession(rp, true)
 	require.NoError(t, err)
 	require.Equal(t, "rp", rp.ClientID)
 	require.Equal(t, "oidc-nonce", rp.Nonce)
+	require.Equal(t, rp.RequestObjectClientID, wallet.ClientID)
 	require.Equal(t, rp.RequestObjectNonce, wallet.Nonce)
 	require.Equal(t, cfg.PublicURL+"/verification/oidc-direct_post", wallet.ZkResponseURI)
 	thumb, err := c.readerKeyThumbprint(ctx, wallet, "proof")
@@ -94,4 +104,31 @@ func TestV2RequestDispatchAndOIDCMapping(t *testing.T) {
 	wallet.ResponseMode = openid4vp.ResponseModeDirectPost
 	_, _, _, err = c.verifyPresentedScopes(ctx, wallet, response, false)
 	require.Error(t, err)
+}
+
+func TestV2OnlyPublishesRequestedResults(t *testing.T) {
+	query := openid4vp.CredentialQuery{Format: openid4vp.FormatZkpReq, ID: "proof",
+		Meta: openid4vp.MetaQuery{DoctypeValue: "eu.nym_auth.v1", SourceFormat: openid4vp.SourceFormatMsoMdoc},
+		Req:  []openid4vp.ReqItem{{FnID: openid4vp.FunctionPseudonym, Return: "nym"}},
+	}
+	var result nymv2.Result
+	backend := verifier.NewLongfellowV2(v2Probe(func(nymv2.Request, []byte) nymv2.Result {
+		return result
+	}), "", 0, time.Minute, nil)
+	verify := func() error {
+		_, err := backend(t.Context(), verifier.PresentationRequest{Query: query}, openid4vp.EncodedZkpPresentation{})
+		return err
+	}
+	result.Pseudonyms = map[string][]byte{"nym": {1}}
+	require.NoError(t, verify())
+	result.Satisfied = []string{"age_check"}
+	require.Error(t, verify(), "no age check was requested")
+	query.Req = append(query.Req, openid4vp.ReqItem{FnID: openid4vp.FunctionAgeCheck})
+	require.NoError(t, verify())
+	result.Satisfied = []string{"nym"}
+	require.Error(t, verify(), "a boolean must not overwrite a pseudonym")
+	result.Satisfied = nil
+	require.NoError(t, verify(), "an alternative may use a subset")
+	result.Pseudonyms["other"] = []byte{2}
+	require.Error(t, verify(), "unexpected pseudonym alongside an allowed one")
 }

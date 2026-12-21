@@ -26,9 +26,15 @@ func NewLongfellowV2(v LongfellowVerifier, pin string, skew, maxAge time.Duratio
 		}
 		// The service publishes a single boolean assertion under age_check.
 		// Alternatives with different bounds could otherwise yield the same claim.
+		pseudonyms := make(map[string]bool)
 		hasAge := false
 		for _, item := range query.Req {
-			if item.FnID == openid4vp.FunctionAgeCheck {
+			switch item.FnID {
+			case openid4vp.FunctionPseudonym:
+				if item.Return != "" {
+					pseudonyms[item.Return] = true
+				}
+			case openid4vp.FunctionAgeCheck:
 				if hasAge {
 					return empty, errors.New("nym_auth v2 supports one age assertion per query")
 				}
@@ -56,8 +62,17 @@ func NewLongfellowV2(v LongfellowVerifier, pin string, skew, maxAge time.Duratio
 		if err != nil {
 			return empty, err
 		}
-		if _, collision := result.Pseudonyms["age_check"]; collision {
-			return empty, errors.New("reserved age_check handle")
+		// A selected _req_set may return fewer handles than the query declares.
+		// Only the age predicate may introduce the implicit age_check claim.
+		for handle := range result.Pseudonyms {
+			if handle == openid4vp.FunctionAgeCheck || !pseudonyms[handle] {
+				return empty, errors.New("nym_auth v2 returned an unexpected pseudonym handle")
+			}
+		}
+		for _, handle := range result.Satisfied {
+			if !hasAge || handle != openid4vp.FunctionAgeCheck {
+				return empty, errors.New("nym_auth v2 returned an unexpected assertion")
+			}
 		}
 		return VerifiedPresentation{
 			SystemID: result.System, ProofTime: result.ProofTime.UTC().Format(openid4vp.ProofTimeLayout),

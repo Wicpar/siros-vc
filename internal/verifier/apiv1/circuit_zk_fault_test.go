@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -11,8 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/nymauth/verifier"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
+	"github.com/sirosfoundation/siros-vc/pkg/openid4vp"
 )
 
 // A verifier fault must carry its status EXPLICITLY, because the layer
@@ -96,17 +99,32 @@ func TestARefusalLogsTheCauseTheWalletIsNotTold(t *testing.T) {
 	// The binding refusal the documentation singles out: a proof past
 	// the ABI's cap, which never reached a circuit.
 	cause := errors.New("nymauth/vega: the proof cannot be read: it is 524290 bytes, and this ABI takes at most 524289")
-	err = client.zkpReqError("pid", "zkp_req proof did not verify",
-		refuseZkpReq(CodeZkpReqProofDidNotVerify, `the proof did not verify for handle "nym"`, cause))
+	const proofTime = "2026-10-27T12:00:00Z"
+	token := zkpPresentationB64(t, "urn:c", [][]byte{{1}}, proofTime, nil)
+	in := verifier.PresentationRequest{Offer: openid4vp.ZkpReqRequest{QueryID: "q", OfferedSystemIDs: []string{"urn:c"}}}
+	wire, err := openid4vp.ReadZkpReqResponse([]byte(`{"q":["`+token+`"]}`), in.Offer)
+	require.NoError(t, err)
+	client.zkBackends = map[string]circuitZkBackend{"urn:c": {FormatMDocZK,
+		func(context.Context, verifier.PresentationRequest, openid4vp.EncodedZkpPresentation) (verifier.VerifiedPresentation, error) {
+			refusal := refuseZkpReq(CodeZkpReqProofDidNotVerify, `the proof did not verify for handle "nym"`, cause)
+			return verifier.VerifiedPresentation{}, &circuitProofFailure{refusal, "issuer-thumbprint"}
+		}}}
+	_, _, err = client.verifyCircuitProofs(t.Context(), "pid", in, wire)
 
 	var shaped *helpers.Error
 	require.ErrorAs(t, err, &shaped)
+	assert.Equal(t, CodeZkpReqProofDidNotVerify, shaped.Title)
+	assert.NotContains(t, shaped.Err, "issuer-thumbprint")
 	assert.NotContains(t, shaped.Err, "524290", "the wallet is told the handle, not this verifier's internals")
 
 	written, readErr := os.ReadFile(filepath.Join(dir, "czk.log"))
 	require.NoError(t, readErr)
 	line := string(written)
 
+	assert.Contains(t, line, "zkp_req proof time")
+	assert.Contains(t, line, proofTime)
+	assert.Contains(t, line, proofTimeSource)
+	assert.Contains(t, line, "issuer-thumbprint")
 	assert.Contains(t, line, CodeZkpReqProofDidNotVerify)
 	assert.Contains(t, line, "524290",
 		"an operator cannot tell a binding refusal from a verification failure without the cause")
