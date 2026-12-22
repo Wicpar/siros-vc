@@ -35,14 +35,36 @@ const (
 	// from a plain JSON one.
 	MediaTypeJWT = "application/jwt"
 
-	// AlgECDHESA256KW is the only JWE key management algorithm vc performs.
-	// ECDH-ES with an AES-256 key wrap: it is what EUDI wallets
-	// send, it is what the verifier already uses for JARM, and the key is
-	// small enough to live in an HSM slot.
+	// AlgECDHESA256KW is ECDH-ES with an AES-256 key wrap: it is what EUDI
+	// wallets send, it is what the verifier already uses for JARM, and the
+	// key is small enough to live in an HSM slot. It is the only key
+	// management algorithm vc performs for an INCOMING request, whose key
+	// is this issuer's own and may live in an HSM.
 	AlgECDHESA256KW = "ECDH-ES+A256KW"
 
-	// EncA256GCM is the only JWE content encryption algorithm vc performs.
+	// AlgECDHES is ECDH-ES in Direct Key Agreement mode: the agreed secret
+	// is the content encryption key, with no key wrap. vc performs it for
+	// an OUTGOING response only, where the key is the wallet's and is an
+	// ordinary in-memory public key, so jwe.Encrypt does the work.
+	//
+	// It is offered because it is the one key management algorithm a
+	// conforming wallet is certain to hold: HAIP §5 requires ECDH-ES over
+	// P-256 for OpenID4VP responses, while neither OpenID4VCI nor HAIP
+	// names any mandatory-to-implement algorithm for a Credential
+	// Response. Offering ECDH-ES+A256KW alone refuses such a wallet, and
+	// with encryption_required set that refusal ends issuance rather than
+	// downgrading it.
+	AlgECDHES = "ECDH-ES"
+
+	// EncA256GCM is the JWE content encryption algorithm vc prefers, and the
+	// only one it performs for an incoming request.
 	EncA256GCM = "A256GCM"
+
+	// EncA128GCM is accepted for a response for the same reason as
+	// AlgECDHES: HAIP §5 lets a wallet support A128GCM or A256GCM "or
+	// both", so a wallet holding only A128GCM is conforming and must not
+	// be refused.
+	EncA128GCM = "A128GCM"
 
 	// ZipDeflate is the only JWE compression algorithm vc performs, and only
 	// when compressing a response. See RequestEncryptionZipValuesSupported.
@@ -56,12 +78,34 @@ const (
 	// a256gcmKeySize is the length in bytes of the content encryption key
 	// EncA256GCM takes.
 	a256gcmKeySize = 32
+
+	// a128gcmKeySize is the same for EncA128GCM.
+	a128gcmKeySize = 16
 )
 
 var (
+	// RequestEncryptionAlgValuesSupported is the set of JWE key management
+	// algorithms a wallet may encrypt a Credential Request with. It has no
+	// metadata member of its own: §12.2.4 gives credential_request_encryption
+	// a jwks and no alg_values_supported, so each published JWK carries one
+	// of these in its own alg, and this is also the set DecryptRequest
+	// admits.
+	//
+	// ECDH-ES is here because response encryption is reachable only through
+	// it. §8.2 requires an encrypted request whenever
+	// credential_response_encryption is present, so an issuer that requires
+	// an encrypted response requires an encrypted request in practice, and a
+	// wallet that cannot perform the key wrap could not be issued to at all
+	// - the response-side offer alone would be unreachable.
+	RequestEncryptionAlgValuesSupported = []string{AlgECDHESA256KW, AlgECDHES}
+
 	// RequestEncryptionEncValuesSupported is what a wallet may use to encrypt
-	// a Credential Request to this issuer.
-	RequestEncryptionEncValuesSupported = []string{EncA256GCM}
+	// a Credential Request to this issuer. It carries A128GCM for the same
+	// reason the request algorithms carry ECDH-ES: §8.2 makes an encrypted
+	// request the only way to reach response encryption, so offering a
+	// response under A128GCM while refusing a request under it would offer
+	// something unreachable.
+	RequestEncryptionEncValuesSupported = []string{EncA256GCM, EncA128GCM}
 
 	// RequestEncryptionZipValuesSupported is empty on purpose, and §12.2.4
 	// reads an absent zip_values_supported as "no compression algorithms are
@@ -75,11 +119,13 @@ var (
 	// algorithms vc can use for the wallet's key. §8.3 requires that key to
 	// carry an alg and that the JWE use it, so this is also the set of alg
 	// values a wallet's jwk may name.
-	ResponseEncryptionAlgValuesSupported = []string{AlgECDHESA256KW}
+	ResponseEncryptionAlgValuesSupported = []string{AlgECDHESA256KW, AlgECDHES}
 
 	// ResponseEncryptionEncValuesSupported is the set of content encryption
 	// algorithms a wallet may ask for in credential_response_encryption.enc.
-	ResponseEncryptionEncValuesSupported = []string{EncA256GCM}
+	// Listed strongest first: the order is this issuer's preference, but the
+	// wallet chooses, so both are accepted on equal terms.
+	ResponseEncryptionEncValuesSupported = []string{EncA256GCM, EncA128GCM}
 
 	// ResponseEncryptionZipValuesSupported is the set of compression
 	// algorithms a wallet may ask for in credential_response_encryption.zip.
@@ -175,11 +221,24 @@ func NewCredentialEncryption(keys []crypto.PrivateKey, requestRequired, response
 		}
 		agreement[kid] = key
 
-		if err := setKeyMetadata(pub, kid); err != nil {
-			return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
-		}
-		if err := public.AddKey(pub); err != nil {
-			return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
+		// One entry per algorithm this issuer will decrypt a request with.
+		// §10 requires the JWE alg to equal the chosen JWK's alg, and a JWK
+		// carries exactly one, so "either algorithm against this key" can
+		// only be said with one entry each. They share a kid: the RFC 7638
+		// thumbprint covers kty/crv/x/y and not alg, so the same key gives
+		// the same number both times, and the kid still resolves to one key
+		// while the header's alg says which agreement was used.
+		for _, alg := range RequestEncryptionAlgValuesSupported {
+			entry, err := pub.Clone()
+			if err != nil {
+				return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
+			}
+			if err := setKeyMetadata(entry, kid, alg); err != nil {
+				return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
+			}
+			if err := public.AddKey(entry); err != nil {
+				return nil, fmt.Errorf("credential encryption key %d: %w", i, err)
+			}
 		}
 	}
 
@@ -200,11 +259,11 @@ func NewCredentialEncryption(keys []crypto.PrivateKey, requestRequired, response
 // this key and know what to do with it. §8.3: "The alg parameter MUST be
 // present. The JWE alg algorithm used MUST be equal to the alg value of the
 // chosen JWK."
-func setKeyMetadata(key jwk.Key, kid string) error {
+func setKeyMetadata(key jwk.Key, kid, alg string) error {
 	if err := key.Set(jwk.KeyIDKey, kid); err != nil {
 		return err
 	}
-	if err := key.Set(jwk.AlgorithmKey, AlgECDHESA256KW); err != nil {
+	if err := key.Set(jwk.AlgorithmKey, alg); err != nil {
 		return err
 	}
 	return key.Set(jwk.KeyUsageKey, "enc")
@@ -295,10 +354,10 @@ func (e *CredentialEncryption) DecryptRequest(body []byte) ([]byte, error) {
 
 	headers := msg.ProtectedHeaders()
 
-	if alg, ok := headers.Algorithm(); !ok || alg.String() != AlgECDHESA256KW {
+	if alg, ok := headers.Algorithm(); !ok || !contains(RequestEncryptionAlgValuesSupported, alg.String()) {
 		return nil, &Error{
 			Err:              ErrInvalidEncryptionParameters,
-			ErrorDescription: fmt.Sprintf("unsupported request encryption alg; this Credential Issuer accepts %s", AlgECDHESA256KW),
+			ErrorDescription: fmt.Sprintf("unsupported request encryption alg; this Credential Issuer accepts %v", RequestEncryptionAlgValuesSupported),
 		}
 	}
 	if enc, ok := headers.ContentEncryption(); !ok || !contains(RequestEncryptionEncValuesSupported, enc.String()) {
@@ -338,6 +397,22 @@ func (e *CredentialEncryption) DecryptRequest(body []byte) ([]byte, error) {
 	}
 
 	return plaintext, nil
+}
+
+// contentEncryptionKeySize is the content encryption key length, in bytes,
+// that a JWE "enc" value takes. Only the algorithms this issuer performs
+// are named: an unknown value is a refusal rather than a guess, because
+// guessing a length here means decrypting under a weaker cipher than the
+// header claims.
+func contentEncryptionKeySize(enc string) (int, bool) {
+	switch enc {
+	case EncA256GCM:
+		return a256gcmKeySize, true
+	case EncA128GCM:
+		return a128gcmKeySize, true
+	default:
+		return 0, false
+	}
 }
 
 // decryptECDHES performs the ECDH-ES+A256KW / A256GCM decryption of a
@@ -421,22 +496,63 @@ func (e *CredentialEncryption) decryptECDHES(body []byte, headers jwe.Headers) (
 		return nil, refuse()
 	}
 
-	// RFC 7518 §4.6.2: for a key-wrapping variant the AlgorithmID is the
-	// "alg" value and the key length is the wrapping key's, not the content
-	// encryption key's.
-	kek := concatKDF(crypto.SHA256, z, []byte(AlgECDHESA256KW), apu, apv, a256kwKeySize)
-
-	// RFC 3394 key unwrap, which also authenticates: a KEK derived from the
-	// wrong Z fails here rather than producing a wrong CEK.
-	cek, err := jwebb.KeyDecryptAESKW(nil, encryptedKey, AlgECDHESA256KW, kek)
-	if err != nil {
+	// DecryptRequest has already checked both headers against the sets this
+	// issuer accepts, so neither absence is reachable from a wallet. They
+	// are kept because this function takes its headers as an argument: a
+	// second caller, or a reordering that moves the gate, makes them live
+	// again, and the fail-closed answer has to already be here when that
+	// happens. TestTheHeaderChecksInsideTheDecrypterRefuse calls this
+	// function directly to pin them.
+	alg, ok := headers.Algorithm()
+	if !ok {
 		return nil, refuse()
+	}
+	encHeader, ok := headers.ContentEncryption()
+	if !ok {
+		return nil, refuse()
+	}
+	encName := encHeader.String()
+
+	var cek []byte
+	if alg.String() == AlgECDHES {
+		// RFC 7518 §4.6.2, Direct Key Agreement: the agreed key IS the
+		// content encryption key, so the AlgorithmID is the "enc" value and
+		// the length is the CEK's. No wrap happens, and §4.6.1 requires the
+		// JWE Encrypted Key to be absent - a value there would mean the
+		// sender wrapped something this branch is about to ignore, so it is
+		// refused rather than skipped.
+		if len(encryptedKey) != 0 {
+			return nil, refuse()
+		}
+		// Unreachable for the same reason, pinned by the same test, and
+		// kept for the same one: the gate admits only enc values this
+		// issuer performs, and every one of those has a length here.
+		// Deriving a key of a guessed length would be worse than refusing.
+		cekLen, ok := contentEncryptionKeySize(encName)
+		if !ok {
+			return nil, refuse()
+		}
+		cek = concatKDF(crypto.SHA256, z, []byte(encName), apu, apv, cekLen)
+	} else {
+		// RFC 7518 §4.6.2: for a key-wrapping variant the AlgorithmID is the
+		// "alg" value and the key length is the wrapping key's, not the
+		// content encryption key's.
+		kek := concatKDF(crypto.SHA256, z, []byte(AlgECDHESA256KW), apu, apv, a256kwKeySize)
+
+		// RFC 3394 key unwrap, which also authenticates: a KEK derived from
+		// the wrong Z fails here rather than producing a wrong CEK.
+		cek, err = jwebb.KeyDecryptAESKW(nil, encryptedKey, AlgECDHESA256KW, kek)
+		if err != nil {
+			return nil, refuse()
+		}
 	}
 	// The unwrapped key is as long as whatever was wrapped, and aes.NewCipher
 	// would accept 16 or 24 bytes as happily as 32 - decrypting with AES-128
 	// under a header that says A256GCM. The header has already been checked
-	// against EncA256GCM, so the key has to match it.
-	if len(cek) != a256gcmKeySize {
+	// against the supported set, so the key has to match the length that
+	// header names.
+	wantLen, ok := contentEncryptionKeySize(encName)
+	if !ok || len(cek) != wantLen {
 		return nil, refuse()
 	}
 
@@ -639,7 +755,7 @@ func (p *CredentialResponseEncryption) recipientKey() (jwk.Key, jwa.KeyEncryptio
 	if !ok {
 		return nil, empty, &Error{
 			Err:              ErrInvalidEncryptionParameters,
-			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must be an EC public key for %s, got kty %q", AlgECDHESA256KW, key.KeyType()),
+			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk must be an EC public key for ECDH-ES key agreement, got kty %q", key.KeyType()),
 		}
 	}
 	// jwx will not build an EC key whose crv is outside P-256, P-384 and
@@ -679,7 +795,7 @@ func (p *CredentialResponseEncryption) recipientKey() (jwk.Key, jwa.KeyEncryptio
 	if ops, ok := key.KeyOps(); ok && len(ops) > 0 && !admitsKeyAgreement(ops) {
 		return nil, empty, &Error{
 			Err:              ErrInvalidEncryptionParameters,
-			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk declares key_ops %v, none of which permit %s; it must admit one of %v, or be absent", ops, AlgECDHESA256KW, keyAgreementKeyOps),
+			ErrorDescription: fmt.Sprintf("credential_response_encryption.jwk declares key_ops %v, none of which permit ECDH-ES key agreement; it must admit one of %v, or be absent", ops, keyAgreementKeyOps),
 		}
 	}
 
