@@ -351,8 +351,12 @@ github.com/sirosfoundation/g119612 v0.8.7 h1:RPIss7fwyoDcdSPN2NszrlwWFaV3M2s4Mho
 github.com/sirosfoundation/g119612 v0.8.7/go.mod h1:iacVP2svOlA/nvGy98jawYWHw6NXcgcK81WiiiNO4ZE=
 github.com/sirosfoundation/go-cryptoutil v0.11.0 h1:s+2Wf552kAc1npQv/SOFsDyDLBad+7yHukTONWTtkuU=
 github.com/sirosfoundation/go-cryptoutil v0.11.0/go.mod h1:6JWcg/wLtALH2x6Hofa6VYX4b6XKiMNfXAVjp4yv9CA=
+github.com/sirosfoundation/go-cryptoutil v0.14.1 h1:GTaYFCyQKXwbe+rJWzQ9FJ4Ig16gPVKAiZFbEIY/ZDE=
+github.com/sirosfoundation/go-cryptoutil v0.14.1/go.mod h1:6JWcg/wLtALH2x6Hofa6VYX4b6XKiMNfXAVjp4yv9CA=
 github.com/sirosfoundation/go-cryptoutil/ed448 v0.11.0 h1:3uRSbR6qsEaLBhpJWlpo3bt1OaSDzGmL4ALT63vcy4k=
 github.com/sirosfoundation/go-cryptoutil/ed448 v0.11.0/go.mod h1:iWzxCXjU4hEG9i8Ncf3jXNNMuFKforVuEiBmdxDkTv4=
+github.com/sirosfoundation/go-cryptoutil/ed448 v0.14.1 h1:neRXvovBvx3W1SygCSW/ZejSGZ68XKiej9XA4Z/A2HA=
+github.com/sirosfoundation/go-cryptoutil/ed448 v0.14.1/go.mod h1:iWzxCXjU4hEG9i8Ncf3jXNNMuFKforVuEiBmdxDkTv4=
 github.com/sirosfoundation/go-spocp v0.1.0 h1:fH/jrSHS8vc+KfAzJmq3fE9OH69ShRgL7G1ihb9FCPs=
 github.com/sirosfoundation/go-spocp v0.1.0/go.mod h1:a6WtxG5hnsUzcqUt5iHmSMvyX4PLUPMDFK7FLoDMSMs=
 github.com/sirosfoundation/go-trust v0.34.0 h1:hKHbQtgZM1d+d8rL9lzKbnEMCChEN1FWGZ4a17hAdTU=
