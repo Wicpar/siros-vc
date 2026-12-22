@@ -21,11 +21,10 @@ import (
 // It handles generic ISO 18013-5 mDoc verification, not just mDL — the
 // DocType being verified may be mDL or any other ISO 18013-5 document type.
 type Verifier struct {
-	trustEvaluator      trust.TrustEvaluator
-	issuerURL           string
-	skipRevocationCheck bool
-	clock               func() time.Time
-	cryptoExt           *cryptoutil.Extensions
+	trustEvaluator trust.TrustEvaluator
+	issuerURL      string
+	clock          func() time.Time
+	cryptoExt      *cryptoutil.Extensions
 }
 
 // VerifierConfig contains configuration options for the Verifier.
@@ -41,9 +40,6 @@ type VerifierConfig struct {
 	// registry to fetch .well-known/openid-credential-issuer metadata.
 	// When empty, the issuer ID is extracted from the DS certificate (URI SAN or Organization).
 	IssuerURL string
-
-	// SkipRevocationCheck skips CRL/OCSP revocation checking if true.
-	SkipRevocationCheck bool
 
 	// Clock is an optional function that returns the current time.
 	// If nil, time.Now() is used.
@@ -101,11 +97,10 @@ func NewVerifier(config VerifierConfig) (*Verifier, error) {
 	}
 
 	return &Verifier{
-		trustEvaluator:      config.TrustEvaluator,
-		issuerURL:           config.IssuerURL,
-		skipRevocationCheck: config.SkipRevocationCheck,
-		clock:               clock,
-		cryptoExt:           config.CryptoExt,
+		trustEvaluator: config.TrustEvaluator,
+		issuerURL:      config.IssuerURL,
+		clock:          clock,
+		cryptoExt:      config.CryptoExt,
 	}, nil
 }
 
@@ -338,16 +333,18 @@ func (v *Verifier) verifyCertificateChain(chain []*x509.Certificate) error {
 // This delegates all trust decisions to go-trust which can use mdociaca, ETSI TSL,
 // OpenID Federation, or other registries for dynamic trust anchor resolution.
 func (v *Verifier) verifyCertificateChainWithContext(ctx context.Context, chain []*x509.Certificate, docType string) error {
-	if err := VerifyIssuerChain(ctx, v.trustEvaluator, chain, docType, v.issuerURL, v.clock()); err != nil {
-		return err
-	}
-
-	// TODO: Check revocation status if not skipped
-	if !v.skipRevocationCheck {
-		// Revocation checking would go here (CRL/OCSP)
-	}
-
-	return nil
+	// Revocation is the policy decision point's, not this verifier's. It
+	// holds the trust lists that say which CRL and OCSP responder speak
+	// for a certificate, and it answers for every format at once; a
+	// second implementation here could only come to disagree with it.
+	// go-trust carries the check inside the chain-validating registries,
+	// configured per registry by revocation_mode, defaulting to fail.
+	//
+	// What stood here was an empty `if !skipRevocationCheck {}` and a
+	// configuration field named SkipRevocationCheck. Nothing was ever
+	// checked, so the field told a deployment that leaving it false kept
+	// revocation on. Both are gone rather than left reading that way.
+	return VerifyIssuerChain(ctx, v.trustEvaluator, chain, docType, v.issuerURL, v.clock())
 }
 
 // ErrTrustEvaluation reports that the trust decision could not be MADE,

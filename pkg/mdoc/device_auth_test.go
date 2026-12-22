@@ -698,8 +698,7 @@ func TestVerifier_VerifyDeviceAuth_Signature(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, err := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier() error = %v", err)
@@ -720,8 +719,7 @@ func TestVerifier_VerifyDeviceAuth_NoDeviceAuth(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Create document without device auth
@@ -790,8 +788,7 @@ func TestVerifier_VerifyDeviceAuth_WrongKey(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Should fail - device signed with different key than MSO declares
@@ -841,8 +838,7 @@ func TestVerifier_VerifyDeviceAuth_MACRequiresSessionKey(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Should fail - MAC verification needs session key
@@ -888,8 +884,7 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Verify with session key
@@ -931,8 +926,7 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey_WrongKey(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Verify with wrong key - should fail
@@ -956,8 +950,7 @@ func TestVerifier_VerifyDeviceAuthWithSessionKey_NoMAC(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Should fail - no MAC present
@@ -1004,8 +997,7 @@ func TestVerifier_VerifyDeviceAuth_InvalidDeviceKey(t *testing.T) {
 	trustEvaluator := createTestTrustEvaluatorFromIACA(iacaCert)
 
 	verifier, _ := NewVerifier(VerifierConfig{
-		TrustEvaluator:      trustEvaluator,
-		SkipRevocationCheck: true,
+		TrustEvaluator: trustEvaluator,
 	})
 
 	// Should fail - invalid device key in MSO

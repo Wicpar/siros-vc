@@ -109,8 +109,7 @@ func testTranscript(t *testing.T) []byte {
 func verifierTrusting(t *testing.T, iacaCert *x509.Certificate) *Verifier {
 	t.Helper()
 	verifier, err := NewVerifier(VerifierConfig{
-		TrustEvaluator:      createTestTrustEvaluatorFromIACA(iacaCert),
-		SkipRevocationCheck: true,
+		TrustEvaluator: createTestTrustEvaluatorFromIACA(iacaCert),
 	})
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
