@@ -194,7 +194,7 @@ func (s *Service) endpointToken(ctx context.Context, c *gin.Context) (any, error
 	if err := s.httpHelpers.Binding.Request(ctx, c, request); err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		s.log.Error(err, "Failed to bind token request")
-		return s.tokenError("invalid_request", "Invalid request parameters"), nil
+		return s.tokenFailure(c, "invalid_request", "Invalid request parameters")
 	}
 
 	// Process token request
@@ -208,7 +208,6 @@ func (s *Service) endpointToken(ctx context.Context, c *gin.Context) (any, error
 		switch err {
 		case apiv1.ErrInvalidClient:
 			errorCode = "invalid_client"
-			c.Status(http.StatusUnauthorized)
 		case apiv1.ErrInvalidGrant:
 			errorCode = "invalid_grant"
 		case apiv1.ErrUnsupportedGrantType:
@@ -217,7 +216,7 @@ func (s *Service) endpointToken(ctx context.Context, c *gin.Context) (any, error
 			errorCode = "invalid_request"
 		}
 
-		return s.tokenError(errorCode, err.Error()), nil
+		return s.tokenFailure(c, errorCode, err.Error())
 	}
 
 	c.Header("Content-Type", "application/json")
@@ -233,6 +232,58 @@ func (s *Service) tokenError(code string, description string) map[string]string 
 		"error":             code,
 		"error_description": description,
 	}
+}
+
+// tokenStatus is the HTTP status RFC 6749 section 5.2 gives an error code.
+//
+// 400 is the rule there - "unless specified otherwise" - and invalid_client
+// is the one the RFC specifies otherwise for. server_error is not one of the
+// section's codes; it stands for a fault on this side, so it answers 500
+// rather than blaming the request.
+func tokenStatus(code string) int {
+	switch code {
+	case "invalid_client":
+		return http.StatusUnauthorized
+	case "server_error":
+		return http.StatusInternalServerError
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+// tokenFailure writes an OAuth2 error with the status RFC 6749 gives it.
+//
+// It writes the body itself and returns a nil response, because the route
+// wrapper writes any non-nil response with 200: an error returned as a value
+// reaches the client as a success, whatever status was set along the way.
+// Returning nil is what keeps the wrapper out of it.
+func (s *Service) tokenFailure(c *gin.Context, code string, description string) (map[string]string, error) {
+	// Section 5.1 requires these on the token endpoint's response, and an
+	// error response is still one. A cached error is its own bug.
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+
+	// Section 5.2: a client that authenticated through the Authorization
+	// header MUST be answered with WWW-Authenticate, so it knows which
+	// scheme failed rather than only that something did.
+	if code == "invalid_client" {
+		if scheme := authScheme(c.GetHeader("Authorization")); scheme != "" {
+			c.Header("WWW-Authenticate", scheme+` realm="token"`)
+		}
+	}
+
+	c.AbortWithStatusJSON(tokenStatus(code), s.tokenError(code, description))
+	return nil, nil
+}
+
+// authScheme returns the scheme of an Authorization header value, or "" when
+// there is no header to echo a scheme from.
+func authScheme(header string) string {
+	scheme, _, found := strings.Cut(header, " ")
+	if !found || scheme == "" {
+		return ""
+	}
+	return scheme
 }
 
 // endpointUserInfo handles OIDC UserInfo requests
