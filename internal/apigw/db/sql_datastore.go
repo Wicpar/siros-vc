@@ -589,16 +589,9 @@ func (c *SQLDatastoreColl) GetByKey(ctx context.Context, authenticSource, scope,
 	ctx, span := c.Service.tracer.Start(ctx, "db:vc:sql:datastore:getDocumentByKey")
 	defer span.End()
 
-	query := c.dialect.Rebind(`SELECT authentic_source, scope, document_id, document_data_validation, document_data, valid_not_after, created_at
-		FROM datastore WHERE authentic_source = ? AND scope = ? AND document_id = ?`)
-
-	var row datastoreRow
-	if err := c.db.GetContext(ctx, &row, query, authenticSource, scope, documentID); err != nil {
-		span.SetStatus(codes.Error, err.Error())
-		return nil, err
-	}
-	doc, err := c.toCompleteDocument(ctx, row)
+	doc, err := c.GetByKeyIncludingExpired(ctx, authenticSource, scope, documentID)
 	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 

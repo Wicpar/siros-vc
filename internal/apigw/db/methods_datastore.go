@@ -351,21 +351,17 @@ func (c *DatastoreColl) GetByKey(ctx context.Context, authenticSource, scope, do
 	ctx, span := c.Service.tracer.Start(ctx, "db:vc:datastore:getDocumentByKey")
 	defer span.End()
 
-	filter := bson.M{
-		"meta.authentic_source": bson.M{"$eq": authenticSource},
-		"meta.scope":            bson.M{"$eq": scope},
-		"meta.document_id":      bson.M{"$eq": documentID},
-	}
-
-	res := &model.CompleteDocument{}
-	if err := c.Coll.FindOne(ctx, filter).Decode(res); err != nil {
+	res, err := c.GetByKeyIncludingExpired(ctx, authenticSource, scope, documentID)
+	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 
-	// Checked here rather than in the filter because this reads one
-	// document by key: a filtered-out row and a missing row are the same
-	// empty result to the driver, and the caller deserves to know which.
+	// Checked here rather than in the query because this reads one
+	// document by key: a filtered-out document and a missing one are the
+	// same empty result to the driver, and the caller deserves to know
+	// which. Reading through the unfiltered method keeps one query for
+	// the natural key instead of two copies of it.
 	if res.Meta.ExpiredAt(time.Now().UTC()) {
 		return nil, helpers.ErrDocumentExpired
 	}
