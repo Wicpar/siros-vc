@@ -27,12 +27,29 @@ type DatastoreStore interface {
 	DeleteIdentity(ctx context.Context, query *DeleteIdentityQuery) error
 	Delete(ctx context.Context, doc *model.MetaData) error
 	Get(ctx context.Context, meta *model.MetaData) (*model.Document, error)
+	// GetByIdentity returns the documents of a scope that the identifier
+	// maps to, EXCLUDING any whose valid_not_after has passed. Every
+	// caller of this is an issuance path, so the expired ones are not
+	// merely uninteresting to it - returning them is how an expired
+	// document gets issued.
 	GetByIdentity(ctx context.Context, scope, identityMappingID string) (map[string]*model.CompleteDocument, error)
 	List(ctx context.Context, query *ListQuery) ([]*model.DocumentList, error)
 	// Replace replaces one document, keeps the stored created_at, and does
 	// nothing when no document matches.
 	Replace(ctx context.Context, doc *model.CompleteDocument) error
+	// GetByKey returns one document by its natural key, and refuses with
+	// helpers.ErrDocumentExpired when its valid_not_after has passed.
+	//
+	// The safe answer is the one the plain name gives: a caller that wants
+	// an expired document has to say so by calling
+	// GetByKeyIncludingExpired, so a path added later cannot pick up
+	// expired documents by not having thought about them.
 	GetByKey(ctx context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error)
+	// GetByKeyIncludingExpired returns one document by its natural key
+	// whether or not it has expired. For the operator reads - inspecting
+	// and deleting a document, and the importer's existence check, which
+	// must still see an expired row or it would try to insert over it.
+	GetByKeyIncludingExpired(ctx context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error)
 	DeleteByKey(ctx context.Context, authenticSource, scope, documentID string) error
 	Search(ctx context.Context, query *SearchDocumentsQuery) ([]*model.CompleteDocument, error)
 	ListAuthenticSources(ctx context.Context) ([]string, error)

@@ -421,10 +421,11 @@ func (c *SQLDatastoreColl) GetByIdentity(ctx context.Context, scope, identityMap
 		FROM datastore d
 		JOIN datastore_identity_mapping m
 			ON d.authentic_source = m.authentic_source AND d.scope = m.scope AND d.document_id = m.document_id
-		WHERE d.scope = ? AND m.identity_mapping_id = ?`)
+		WHERE d.scope = ? AND m.identity_mapping_id = ?
+		  AND (d.valid_not_after IS NULL OR d.valid_not_after > ?)`)
 
 	var rows []datastoreRow
-	if err := c.db.SelectContext(ctx, &rows, query, scope, identityMappingID); err != nil {
+	if err := c.db.SelectContext(ctx, &rows, query, scope, identityMappingID, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 
@@ -586,6 +587,38 @@ func (c *SQLDatastoreColl) Replace(ctx context.Context, doc *model.CompleteDocum
 // GetByKey retrieves a document by its natural key (authentic_source, scope, document_id).
 func (c *SQLDatastoreColl) GetByKey(ctx context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
 	ctx, span := c.Service.tracer.Start(ctx, "db:vc:sql:datastore:getDocumentByKey")
+	defer span.End()
+
+	query := c.dialect.Rebind(`SELECT authentic_source, scope, document_id, document_data_validation, document_data, valid_not_after, created_at
+		FROM datastore WHERE authentic_source = ? AND scope = ? AND document_id = ?`)
+
+	var row datastoreRow
+	if err := c.db.GetContext(ctx, &row, query, authenticSource, scope, documentID); err != nil {
+		span.SetStatus(codes.Error, err.Error())
+		return nil, err
+	}
+	doc, err := c.toCompleteDocument(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+
+	// Checked here rather than in the WHERE clause because this reads one
+	// document by key: a filtered-out row and a missing row are the same
+	// sql.ErrNoRows to the caller, and it deserves to know which.
+	//
+	// The comparison uses the application's clock, as GetByIdentity's
+	// bound parameter does, so the two reads agree about "now" whichever
+	// way the database's own clock is set.
+	if doc.Meta.ExpiredAt(time.Now().UTC()) {
+		return nil, helpers.ErrDocumentExpired
+	}
+	return doc, nil
+}
+
+// GetByKeyIncludingExpired retrieves a document by its natural key whether or
+// not it has expired.
+func (c *SQLDatastoreColl) GetByKeyIncludingExpired(ctx context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
+	ctx, span := c.Service.tracer.Start(ctx, "db:vc:sql:datastore:getDocumentByKeyIncludingExpired")
 	defer span.End()
 
 	query := c.dialect.Rebind(`SELECT authentic_source, scope, document_id, document_data_validation, document_data, valid_not_after, created_at

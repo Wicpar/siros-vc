@@ -383,7 +383,11 @@ type DatastoreGetByKeyReply struct {
 //	@Security		BearerAuth
 //	@Router			/api/v1/datastore [get]
 func (c *Client) DatastoreGetByKey(ctx context.Context, req *DatastoreGetByKeyRequest) (*DatastoreGetByKeyReply, error) {
-	doc, err := c.datastoreStore.GetByKey(ctx, req.AuthenticSource, req.Scope, req.DocumentID)
+	// Including expired: this is the operator's read. Someone looking a
+	// document up is usually looking it up BECAUSE it stopped being
+	// issued, and they need to see it to decide whether to extend it or
+	// delete it.
+	doc, err := c.datastoreStore.GetByKeyIncludingExpired(ctx, req.AuthenticSource, req.Scope, req.DocumentID)
 	if err != nil {
 		return nil, err
 	}
@@ -620,6 +624,14 @@ func (c *Client) DatastorePreAuthOffer(ctx context.Context, req *DatastorePreAut
 	if err != nil {
 		if errors.Is(err, helpers.ErrNoDocumentFound) {
 			return nil, helpers.ErrNoDocumentFound
+		}
+		// Passed through rather than wrapped as a retrieval failure: the
+		// document is there and the operator can see it at
+		// /datastore/get_by_key. What it cannot be is minted into an
+		// offer, and saying so is the difference between extending its
+		// validity and hunting for a document that is not missing.
+		if errors.Is(err, helpers.ErrDocumentExpired) {
+			return nil, helpers.ErrDocumentExpired
 		}
 		return nil, fmt.Errorf("failed to retrieve document: %w", err)
 	}

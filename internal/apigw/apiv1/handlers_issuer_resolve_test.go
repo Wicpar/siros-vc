@@ -262,7 +262,7 @@ func TestLookupDatastoreByIdentity_SkipsExpiredDocuments(t *testing.T) {
 		err := client.LookupDatastoreByIdentity(t.Context(), "sess-1", "ehic", "SUNET",
 			map[string]any{"authentic_source_person_id": "person-001"}, dsCred)
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "all documents expired")
+		assert.Contains(t, err.Error(), "no issuable documents")
 	})
 
 	t.Run("valid document is kept", func(t *testing.T) {

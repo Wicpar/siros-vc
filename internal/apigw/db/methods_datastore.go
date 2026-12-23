@@ -213,6 +213,7 @@ func (c *DatastoreColl) GetByIdentity(ctx context.Context, scope, identityMappin
 	filter := bson.M{
 		"meta.scope":           bson.M{"$eq": scope},
 		"identity_mapping_ids": bson.M{"$eq": identityMappingID},
+		"$or":                  notExpiredAt(time.Now().UTC()),
 	}
 
 	c.log.Debug("GetByIdentity", "filter", filter)
@@ -362,7 +363,49 @@ func (c *DatastoreColl) GetByKey(ctx context.Context, authenticSource, scope, do
 		return nil, err
 	}
 
+	// Checked here rather than in the filter because this reads one
+	// document by key: a filtered-out row and a missing row are the same
+	// empty result to the driver, and the caller deserves to know which.
+	if res.Meta.ExpiredAt(time.Now().UTC()) {
+		return nil, helpers.ErrDocumentExpired
+	}
+
 	return res, nil
+}
+
+// GetByKeyIncludingExpired retrieves a document by its natural key whether or
+// not it has expired.
+func (c *DatastoreColl) GetByKeyIncludingExpired(ctx context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
+	ctx, span := c.Service.tracer.Start(ctx, "db:vc:datastore:getDocumentByKeyIncludingExpired")
+	defer span.End()
+
+	filter := bson.M{
+		"meta.authentic_source": bson.M{"$eq": authenticSource},
+		"meta.scope":            bson.M{"$eq": scope},
+		"meta.document_id":      bson.M{"$eq": documentID},
+	}
+
+	res := &model.CompleteDocument{}
+	if err := c.Coll.FindOne(ctx, filter).Decode(res); err != nil {
+		span.SetStatus(codes.Error, err.Error())
+		return nil, err
+	}
+
+	return res, nil
+}
+
+// notExpiredAt is the $or branch list that admits a document whose
+// administrative validity has not passed at now.
+//
+// A query for a null field matches documents where the field is missing as
+// well as those where it is explicitly null, which is what every document
+// written with the omitempty tag - and every document written before the
+// field existed - needs it to do.
+func notExpiredAt(now time.Time) bson.A {
+	return bson.A{
+		bson.M{"meta.valid_not_after": nil},
+		bson.M{"meta.valid_not_after": bson.M{"$gt": now}},
+	}
 }
 
 // DeleteByKey deletes a document by its natural key (authentic_source, scope, document_id)

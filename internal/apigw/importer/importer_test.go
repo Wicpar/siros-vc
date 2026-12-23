@@ -64,17 +64,38 @@ type fakeDatastore struct {
 	replaced []*model.CompleteDocument
 	getByKey func(authenticSource, scope, documentID string) (*model.CompleteDocument, error)
 	save     func(doc *model.CompleteDocument) error
+
+	// presentExpired holds natural keys whose stored document has passed
+	// its valid_not_after. They occupy their key exactly as present does.
+	presentExpired map[string]bool
 }
 
 func naturalKey(authenticSource, scope, documentID string) string {
 	return authenticSource + "\x00" + scope + "\x00" + documentID
 }
 
+// GetByKey mirrors the real stores: an expired document is refused. The
+// importer must NOT use it, because a taken natural key is taken whether or
+// not the document behind it has expired.
 func (f *fakeDatastore) GetByKey(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
 	if f.getByKey != nil {
 		return f.getByKey(authenticSource, scope, documentID)
 	}
+	if f.presentExpired[naturalKey(authenticSource, scope, documentID)] {
+		return nil, helpers.ErrDocumentExpired
+	}
 	if f.present[naturalKey(authenticSource, scope, documentID)] {
+		return &model.CompleteDocument{}, nil
+	}
+	return nil, helpers.ErrNoDocumentFound
+}
+
+func (f *fakeDatastore) GetByKeyIncludingExpired(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
+	if f.getByKey != nil {
+		return f.getByKey(authenticSource, scope, documentID)
+	}
+	key := naturalKey(authenticSource, scope, documentID)
+	if f.present[key] || f.presentExpired[key] {
 		return &model.CompleteDocument{}, nil
 	}
 	return nil, helpers.ErrNoDocumentFound

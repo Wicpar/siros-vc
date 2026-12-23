@@ -404,6 +404,74 @@ func testDatastoreReturnsPlainValues(t *testing.T, store DatastoreStore) {
 			assert.Equal(t, saved(), got)
 		})
 	}
+
+	testDatastoreExpiryContract(t, store)
+}
+
+// testDatastoreExpiryContract pins what every backend does with
+// meta.valid_not_after. Run against Postgres, MariaDB and MongoDB from the
+// one place, because an expiry honoured by two stores out of three is an
+// issuer that expires documents depending on how it was deployed.
+func testDatastoreExpiryContract(t *testing.T, store DatastoreStore) {
+	t.Helper()
+	ctx := t.Context()
+
+	past := time.Now().UTC().Add(-time.Hour)
+	future := time.Now().UTC().Add(24 * time.Hour)
+
+	expired := mkDoc("EXPIRY", "pid", "gone", []string{"expiry-identity"}, map[string]any{"n": "1"})
+	expired.Meta.ValidNotAfter = &past
+	require.NoError(t, store.Save(ctx, expired))
+
+	live := mkDoc("EXPIRY-LIVE", "pid", "still-here", []string{"expiry-identity"}, map[string]any{"n": "2"})
+	live.Meta.ValidNotAfter = &future
+	require.NoError(t, store.Save(ctx, live))
+
+	// No valid_not_after at all: every document written before the field
+	// existed looks like this, and none of them expires.
+	undated := mkDoc("EXPIRY-UNDATED", "pid", "no-expiry", []string{"expiry-identity"}, map[string]any{"n": "3"})
+	require.NoError(t, store.Save(ctx, undated))
+
+	t.Run("GetByKey refuses a document past its validity", func(t *testing.T) {
+		_, err := store.GetByKey(ctx, "EXPIRY", "pid", "gone")
+		require.ErrorIs(t, err, helpers.ErrDocumentExpired)
+	})
+
+	t.Run("GetByKey returns a document still within its validity", func(t *testing.T) {
+		got, err := store.GetByKey(ctx, "EXPIRY-LIVE", "pid", "still-here")
+		require.NoError(t, err)
+		assert.Equal(t, "still-here", got.Meta.DocumentID)
+	})
+
+	t.Run("GetByKey returns a document with no validity set", func(t *testing.T) {
+		got, err := store.GetByKey(ctx, "EXPIRY-UNDATED", "pid", "no-expiry")
+		require.NoError(t, err)
+		assert.Equal(t, "no-expiry", got.Meta.DocumentID)
+	})
+
+	t.Run("GetByKeyIncludingExpired returns the expired document", func(t *testing.T) {
+		got, err := store.GetByKeyIncludingExpired(ctx, "EXPIRY", "pid", "gone")
+		require.NoError(t, err)
+		assert.Equal(t, "gone", got.Meta.DocumentID)
+	})
+
+	t.Run("GetByIdentity omits the expired document and keeps the others", func(t *testing.T) {
+		got, err := store.GetByIdentity(ctx, "pid", "expiry-identity")
+		require.NoError(t, err)
+		assert.NotContains(t, got, "EXPIRY", "a document past valid_not_after must not reach issuance")
+		assert.Contains(t, got, "EXPIRY-LIVE")
+		assert.Contains(t, got, "EXPIRY-UNDATED")
+	})
+
+	// An operator must be able to clear out an expired document by hand.
+	// Expiry withholds a document from issuance; it does not put the row
+	// beyond the reach of the administrative API, which is the only thing
+	// that removes it at all.
+	t.Run("an expired document can still be deleted administratively", func(t *testing.T) {
+		require.NoError(t, store.DeleteByKey(ctx, "EXPIRY", "pid", "gone"))
+		_, err := store.GetByKeyIncludingExpired(ctx, "EXPIRY", "pid", "gone")
+		require.Error(t, err)
+	})
 }
 
 func TestSQLDatastoreColl_Postgres(t *testing.T) {
