@@ -1270,3 +1270,69 @@ func TestDatastorePreAuthOfferRefusesAnUnknownScopeByName(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no datastore entry")
 }
+
+// seedExpiredDoc stores a document whose administrative validity has already
+// passed.
+func seedExpiredDoc(t *testing.T, datastore *memoryDatastoreStore, authenticSource, scope, docID string, ids []string, data map[string]any) {
+	t.Helper()
+	seedDoc(t, datastore, authenticSource, scope, docID, ids, data)
+	past := time.Now().UTC().Add(-time.Hour)
+	datastore.mu.Lock()
+	datastore.docs[docKey(authenticSource, scope, docID)].Meta.ValidNotAfter = &past
+	datastore.mu.Unlock()
+}
+
+// A pre-authorized offer is the second of the two issuance paths that read a
+// document without ever consulting valid_not_after. It could mint an offer
+// for a document the issuer had already been told to stop issuing.
+func TestDatastorePreAuthOfferRefusesAnExpiredDocument(t *testing.T) {
+	client, datastore := newPreAuthOfferTestClient(t)
+
+	seedExpiredDoc(t, datastore, "SUNET", "pid", "doc-expired", []string{"person-1"}, map[string]any{
+		"family_name": "Svensson",
+	})
+
+	reply, err := client.DatastorePreAuthOffer(t.Context(), &DatastorePreAuthOfferRequest{
+		AuthenticSource: "SUNET",
+		Scope:           "pid",
+		DocumentID:      "doc-expired",
+	})
+
+	require.Error(t, err)
+	assert.Nil(t, reply)
+	// Named as expired rather than missing: the document is in the
+	// datastore and the operator can still read it.
+	assert.ErrorIs(t, err, helpers.ErrDocumentExpired)
+}
+
+// The operator's own reads are deliberately on the other side of the line:
+// withholding a document from issuance must not also hide it from the people
+// who decide whether to extend it or remove it.
+func TestAnExpiredDocumentStaysVisibleAndDeletableToTheOperator(t *testing.T) {
+	client, datastore := newPreAuthOfferTestClient(t)
+
+	seedExpiredDoc(t, datastore, "SUNET", "pid", "doc-expired", []string{"person-1"}, map[string]any{
+		"family_name": "Svensson",
+	})
+
+	got, err := client.DatastoreGetByKey(t.Context(), &DatastoreGetByKeyRequest{
+		AuthenticSource: "SUNET",
+		Scope:           "pid",
+		DocumentID:      "doc-expired",
+	})
+	require.NoError(t, err, "an expired document must stay readable by the admin API")
+	require.NotNil(t, got)
+
+	require.NoError(t, client.DatastoreDeleteByKey(t.Context(), &DatastoreDeleteByKeyRequest{
+		AuthenticSource: "SUNET",
+		Scope:           "pid",
+		DocumentID:      "doc-expired",
+	}), "an expired document must stay deletable by the admin API")
+
+	_, err = client.DatastoreGetByKey(t.Context(), &DatastoreGetByKeyRequest{
+		AuthenticSource: "SUNET",
+		Scope:           "pid",
+		DocumentID:      "doc-expired",
+	})
+	require.Error(t, err)
+}

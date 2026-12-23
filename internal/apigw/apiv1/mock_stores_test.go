@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/sirosfoundation/siros-vc/internal/apigw/db"
 	"github.com/sirosfoundation/siros-vc/internal/helpers"
@@ -69,7 +70,25 @@ func (m *memoryDatastoreStore) Get(_ context.Context, meta *model.MetaData) (*mo
 	}, nil
 }
 
+// GetByKey mirrors the real stores: a document past its valid_not_after is
+// refused rather than returned, so a handler tested against this mock meets
+// the same refusal it meets in a deployment.
 func (m *memoryDatastoreStore) GetByKey(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := docKey(authenticSource, scope, documentID)
+	doc, ok := m.docs[key]
+	if !ok {
+		return nil, helpers.ErrNoDocumentFound
+	}
+	if doc.Meta.ExpiredAt(time.Now().UTC()) {
+		return nil, helpers.ErrDocumentExpired
+	}
+	return doc, nil
+}
+
+func (m *memoryDatastoreStore) GetByKeyIncludingExpired(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -112,6 +131,12 @@ func (m *memoryDatastoreStore) GetByIdentity(_ context.Context, scope, identityM
 	result := make(map[string]*model.CompleteDocument)
 	for _, doc := range m.docs {
 		if doc.Meta.Scope != scope {
+			continue
+		}
+		// Mirrors the real stores, which exclude expired documents from
+		// this read: it is an issuance path, and returning them is how
+		// an expired document gets issued.
+		if doc.Meta.ExpiredAt(time.Now().UTC()) {
 			continue
 		}
 		if slices.Contains(doc.IdentityMappingIDs, identityMappingID) {

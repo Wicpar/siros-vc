@@ -28,6 +28,13 @@ var (
 	// ErrDocumentAlreadyExists is returned when a document already exists
 	ErrDocumentAlreadyExists = NewError("DOCUMENT_ALREADY_EXISTS")
 
+	// ErrDocumentExpired is returned when a document exists but its
+	// valid_not_after has passed, so it is no longer issuable. Distinct
+	// from ErrNoDocumentFound on purpose: an operator who mints an offer
+	// for a document that is sitting in the datastore should be told it
+	// expired, not that it is missing.
+	ErrDocumentExpired = NewError("DOCUMENT_EXPIRED")
+
 	// ErrNoDocumentData is returned when no document_data is found
 	ErrNoDocumentData = NewError("NO_DOCUMENT_DATA")
 

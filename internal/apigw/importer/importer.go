@@ -145,7 +145,11 @@ func documentPresent(ctx context.Context, store db.DatastoreStore, meta *model.M
 	if meta == nil {
 		return false, errors.New("document has no meta")
 	}
-	_, err := store.GetByKey(ctx, meta.AuthenticSource, meta.Scope, meta.DocumentID)
+	// Including expired: this asks whether the natural key is taken, and an
+	// expired row takes it just as a live one does. Skipping it here would
+	// make the importer insert over a row that is still there and fail on
+	// the uniqueness index.
+	_, err := store.GetByKeyIncludingExpired(ctx, meta.AuthenticSource, meta.Scope, meta.DocumentID)
 	if err == nil {
 		return true, nil
 	}

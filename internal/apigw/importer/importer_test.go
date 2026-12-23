@@ -64,17 +64,38 @@ type fakeDatastore struct {
 	replaced []*model.CompleteDocument
 	getByKey func(authenticSource, scope, documentID string) (*model.CompleteDocument, error)
 	save     func(doc *model.CompleteDocument) error
+
+	// presentExpired holds natural keys whose stored document has passed
+	// its valid_not_after. They occupy their key exactly as present does.
+	presentExpired map[string]bool
 }
 
 func naturalKey(authenticSource, scope, documentID string) string {
 	return authenticSource + "\x00" + scope + "\x00" + documentID
 }
 
+// GetByKey mirrors the real stores: an expired document is refused. The
+// importer must NOT use it, because a taken natural key is taken whether or
+// not the document behind it has expired.
 func (f *fakeDatastore) GetByKey(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
 	if f.getByKey != nil {
 		return f.getByKey(authenticSource, scope, documentID)
 	}
+	if f.presentExpired[naturalKey(authenticSource, scope, documentID)] {
+		return nil, helpers.ErrDocumentExpired
+	}
 	if f.present[naturalKey(authenticSource, scope, documentID)] {
+		return &model.CompleteDocument{}, nil
+	}
+	return nil, helpers.ErrNoDocumentFound
+}
+
+func (f *fakeDatastore) GetByKeyIncludingExpired(_ context.Context, authenticSource, scope, documentID string) (*model.CompleteDocument, error) {
+	if f.getByKey != nil {
+		return f.getByKey(authenticSource, scope, documentID)
+	}
+	key := naturalKey(authenticSource, scope, documentID)
+	if f.present[key] || f.presentExpired[key] {
 		return &model.CompleteDocument{}, nil
 	}
 	return nil, helpers.ErrNoDocumentFound
@@ -293,4 +314,43 @@ func TestImportIdentityMappings_EnsureErrorPropagates(t *testing.T) {
 	err := importIdentityMappings(context.Background(), path, nil, store, logger.NewSimple("test"))
 	require.Error(t, err)
 	assert.ErrorIs(t, err, boom)
+}
+
+// An expired document occupies its natural key exactly as a live one does.
+// The importer's existence check therefore has to see it: read through the
+// filtered GetByKey instead and the check reports "absent", the Save runs
+// into the uniqueness index, and the import aborts part-way through,
+// leaving every later fixture unprocessed.
+func TestImportDocuments_SkipsExistingExpired(t *testing.T) {
+	path := writeDocsFile(t, map[string]*model.CompleteDocument{"100": doc("100"), "101": doc("101")})
+	store := &fakeDatastore{
+		present: map[string]bool{},
+		presentExpired: map[string]bool{
+			naturalKey("Ladok", "microcredential", "document_id_100"): true,
+		},
+	}
+
+	err := importDocuments(context.Background(), path, "microcredential", nil, false, store, logger.NewSimple("test"))
+	require.NoError(t, err, "an expired document already present must not abort the import")
+	require.Len(t, store.saved, 1, "only the absent document is saved")
+	assert.Equal(t, "document_id_101", store.saved[0].Meta.DocumentID)
+}
+
+// And with replace_existing, the expired document is the one most worth
+// replacing: a fixture whose validity dates were regenerated is exactly
+// the case the flag exists for.
+func TestImportDocuments_ReplacesExistingExpired(t *testing.T) {
+	path := writeDocsFile(t, map[string]*model.CompleteDocument{"100": doc("100")})
+	store := &fakeDatastore{
+		present: map[string]bool{},
+		presentExpired: map[string]bool{
+			naturalKey("Ladok", "microcredential", "document_id_100"): true,
+		},
+	}
+
+	err := importDocuments(context.Background(), path, "microcredential", nil, true, store, logger.NewSimple("test"))
+	require.NoError(t, err)
+	assert.Empty(t, store.saved, "an existing key is replaced, not inserted")
+	require.Len(t, store.replaced, 1)
+	assert.Equal(t, "document_id_100", store.replaced[0].Meta.DocumentID)
 }

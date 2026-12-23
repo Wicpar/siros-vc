@@ -99,6 +99,21 @@ type MetaData struct {
 	ValidNotAfter *time.Time `json:"valid_not_after,omitempty" bson:"valid_not_after,omitempty"`
 }
 
+// ExpiredAt reports whether this document's administrative validity has
+// passed at now.
+//
+// A document with no ValidNotAfter never expires, which is what an absent
+// optional field has always meant here and what every document written
+// before the field existed carries.
+//
+// It is a method on MetaData so that one definition answers the question
+// everywhere. The check used to live in a single issuance handler while two
+// other issuance paths read documents straight out of the store, so a
+// document past its validity stayed issuable over both of them.
+func (m *MetaData) ExpiredAt(now time.Time) bool {
+	return m != nil && m.ValidNotAfter != nil && now.After(*m.ValidNotAfter)
+}
+
 // Identity identifies a person
 type Identity struct {
 	// required: true
