@@ -162,8 +162,13 @@ func (c *Client) LookupDatastoreByIdentity(ctx context.Context, sessionID, scope
 	// an identity whose only documents have expired lands here. This check
 	// used to sit alongside a filter of its own; the filter moved into the
 	// store, where the two issuance paths that never had one get it too.
+	// Wrapping the sentinel rather than describing the problem in prose:
+	// httphelpers infers the status from the error STRING, so "no
+	// issuable documents" missed the "no document" it matches on and
+	// turned this expected 404 into a 500. The classification now rides
+	// on the error's identity, where rewording cannot reach it.
 	if len(docs) == 0 {
-		return fmt.Errorf("no issuable documents found in datastore for scope %q with the provided identity", scope)
+		return fmt.Errorf("%w: no issuable documents found in the datastore for scope %q with the provided identity", helpers.ErrNoDocumentFound, scope)
 	}
 
 	c.cacheService.Document.Set(ctx, sessionID, docs)
@@ -329,6 +334,10 @@ func (c *Client) VCICredential(ctx context.Context, req *openid4vci.CredentialRe
 			}
 		default:
 			return nil, fmt.Errorf("unsupported or missing auth provider: %q", authContext.AuthProvider)
+		}
+
+		if err := c.refuseExpiredBeforeRedemption(ctx, authContext, document); err != nil {
+			return nil, err
 		}
 
 		// Before the derivations below replace the document: an opening
@@ -594,6 +603,36 @@ func (c *Client) VCICredential(ctx context.Context, req *openid4vci.CredentialRe
 		response.AddAuxiliaryData(applied.toWallet...)
 	}
 	return response, nil
+}
+
+// refuseExpiredBeforeRedemption refuses to issue from a document that
+// reached its valid_not_after after it was read.
+//
+// The store refuses an expired document when it is read, but the read
+// happens when the offer is created and issuance happens when the wallet
+// turns up - as much as a quarter of an hour later, and from the cached
+// copy rather than from the store. A document whose valid_not_after falls
+// inside that window passed every check on the way in and would be issued
+// anyway.
+//
+// Checked against the copy actually about to be issued, because that is
+// the last point where the answer is still the right one. A document from
+// an assertion or an external API carries no valid_not_after and is
+// unaffected.
+func (c *Client) refuseExpiredBeforeRedemption(ctx context.Context, authContext *cache.AuthorizationContext, document *model.CompleteDocument) error {
+	if document == nil || !document.Meta.ExpiredAt(time.Now().UTC()) {
+		return nil
+	}
+	c.log.Info("refusing issuance from a document that expired before redemption",
+		"authentic_source", document.Meta.AuthenticSource, "scope", document.Meta.Scope,
+		"document_id", document.Meta.DocumentID, "valid_not_after", document.Meta.ValidNotAfter)
+	if authContext != nil {
+		c.recordIssuanceStatus(ctx, authContext.IssuanceID, IssuanceStatusFailed, "the document expired before the offer was redeemed", 0)
+	}
+	return &openid4vci.Error{
+		Err:              openid4vci.ErrCredentialRequestDenied,
+		ErrorDescription: "the document this credential would be issued from expired before the offer was redeemed",
+	}
 }
 
 // newCredentialResponse assembles the Credential Response.
