@@ -56,7 +56,7 @@ func (r *recordingStatusChecker) CheckStatus(_ context.Context, ref *revocation.
 }
 
 // issueHandoffMDoc issues a signed mdoc, with a status reference when status is set, as a vp_token.
-func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList) string {
+func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList, transcript []byte) string {
 	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -92,15 +92,19 @@ func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList) string {
 	})
 	require.NoError(t, err)
 
-	encoder, err := mdoc.NewCBOREncoder()
+	doc := issued.DocumentMdoc.Documents[0]
+	response, err := mdoc.NewDeviceResponseBuilder(doc.DocType).
+		WithIssuerSigned(&doc.IssuerSigned).
+		WithDeviceKey(deviceKey).
+		WithSessionTranscript(transcript).Build()
 	require.NoError(t, err)
-	raw, err := encoder.Marshal(issued.DocumentMdoc)
+	raw, err := mdoc.EncodeDeviceResponse(response)
 	require.NoError(t, err)
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 // postMDoc sends vpToken through VerificationDirectPost with revocation enabled and fail_open off.
-func postMDoc(t *testing.T, vpToken string, checker *recordingStatusChecker) error {
+func postMDoc(t *testing.T, status *mdoc.MSOStatusList, checker *recordingStatusChecker) error {
 	t.Helper()
 	ctx := t.Context()
 
@@ -127,7 +131,14 @@ func postMDoc(t *testing.T, vpToken string, checker *recordingStatusChecker) err
 		Scopes:                   []string{"mdl"},
 		EphemeralEncryptionKeyID: kid,
 	}
+	authCtx.RequestObjectClientID, authCtx.RequestObjectNonce = authCtx.ClientID, authCtx.Nonce
+	authCtx.ZkResponseURI = "https://verifier.example.com/verification/direct_post"
 	require.NoError(t, client.cacheService.AuthContext.Save(ctx, authCtx))
+	thumbprint, err := client.readerKeyThumbprint(ctx, authCtx, "mdl")
+	require.NoError(t, err)
+	transcript, err := mdoc.BuildOID4VPSessionTranscript(authCtx.ClientID, authCtx.Nonce, authCtx.ZkResponseURI, thumbprint)
+	require.NoError(t, err)
+	vpToken := issueHandoffMDoc(t, status, transcript)
 
 	body, err := json.Marshal(openid4vp.VPResponse{VPToken: map[string][]string{"mdl": {vpToken}}, State: authCtx.State})
 	require.NoError(t, err)
@@ -145,7 +156,7 @@ func TestVerificationDirectPost_MDocRevocationHandoff(t *testing.T) {
 
 	t.Run("valid credential is accepted and its reference reaches the registry", func(t *testing.T) {
 		checker := &recordingStatusChecker{status: revocation.StatusValid}
-		require.NoError(t, postMDoc(t, issueHandoffMDoc(t, &mdoc.MSOStatusList{URI: uri, Idx: 42}), checker))
+		require.NoError(t, postMDoc(t, &mdoc.MSOStatusList{URI: uri, Idx: 42}, checker))
 
 		require.Len(t, checker.refs, 1)
 		assert.Equal(t, uri, checker.refs[0].URI)
@@ -154,7 +165,7 @@ func TestVerificationDirectPost_MDocRevocationHandoff(t *testing.T) {
 
 	t.Run("legacy credential without status is accepted unchecked", func(t *testing.T) {
 		checker := &recordingStatusChecker{status: revocation.StatusInvalid}
-		require.NoError(t, postMDoc(t, issueHandoffMDoc(t, nil), checker))
+		require.NoError(t, postMDoc(t, nil, checker))
 		assert.Empty(t, checker.refs)
 	})
 
@@ -164,7 +175,7 @@ func TestVerificationDirectPost_MDocRevocationHandoff(t *testing.T) {
 	} {
 		t.Run(name+" credential is rejected", func(t *testing.T) {
 			checker := &recordingStatusChecker{status: status}
-			err := postMDoc(t, issueHandoffMDoc(t, &mdoc.MSOStatusList{URI: uri, Idx: 7}), checker)
+			err := postMDoc(t, &mdoc.MSOStatusList{URI: uri, Idx: 7}, checker)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "has been "+status.String())
 			require.Len(t, checker.refs, 1)
