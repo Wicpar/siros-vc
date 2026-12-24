@@ -632,6 +632,8 @@ type UIInteractionRequest struct {
 	// A payment is never served from a reused session: every payment request
 	// is a new transaction.
 	Payment *UIPaymentRequest `json:"payment,omitempty" validate:"omitempty"`
+	// LoginRisk authorizes an action on a user account (TS12 section 4.3.2).
+	LoginRisk *UILoginRiskRequest `json:"login_risk,omitempty" validate:"omitempty"`
 }
 
 type UIInteractionReply struct {
@@ -692,10 +694,12 @@ func (c *Client) UIInteraction(ctx context.Context, req *UIInteractionRequest) (
 	// same shape before we can compare them for equality.
 	c.augmentDCQLFromVCTM(req.DCQLQuery)
 
-	// A payment is a new transaction every time, so it never joins a reused
-	// session; tryReuseInFlightSession in turn refuses to hand a payment
-	// session to a request that did not ask for one.
-	if req.Payment != nil {
+	if req.Payment != nil && req.LoginRisk != nil {
+		return nil, invalidInteractionRequest("choose either payment or login_risk")
+	}
+	// Every TS12 request authorizes a fresh transaction.
+	transaction := req.Payment != nil || req.LoginRisk != nil
+	if transaction {
 		req.SessionID = ""
 	}
 	if reply, ok, err := c.tryReuseInFlightSession(ctx, req); err != nil {
@@ -751,12 +755,12 @@ func (c *Client) UIInteraction(ctx context.Context, req *UIInteractionRequest) (
 	// received, so what we compare the wallet's hashes against must be the
 	// bytes we sent, not a later re-encoding.
 	var transactionData, transactionDataModes []string
-	if req.Payment != nil {
+	if transaction {
 		transactionDataModes = c.issuedResponseModes()
 		var err error
-		transactionData, err = c.buildPaymentTransactionData(req.Payment, req.DCQLQuery)
+		transactionData, err = c.buildTransactionData(req)
 		if err != nil {
-			c.log.Error(err, "rejected a payment request")
+			c.log.Error(err, "rejected a TS12 transaction request")
 			return nil, err
 		}
 	}
