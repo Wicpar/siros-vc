@@ -570,7 +570,6 @@ Alpine.data("app", () => ({
     notifyEventSource: null,
 
     /** @type {boolean} Set once a native DC API presentation has been submitted and accepted. */
-    dcApiVerified: false,
 
     /** @type {{credential_data: Array<{scope: string, credential: Record<string, any>, claims: any}>} | null}
      * The last completed verification's result, shown inline so the verifier
@@ -810,7 +809,6 @@ Alpine.data("app", () => ({
         this.credentialAttributes = null;
         this.dcqlQuery = null;
         this.presentationDefinition = null;
-        this.dcApiVerified = false;
         this.verificationResult = null;
         this.verificationExpired = false;
         this.sessionExpired = false;
@@ -931,7 +929,6 @@ Alpine.data("app", () => ({
             return;
         }
 
-        this.dcApiVerified = false;
 
         try {
             const storedSessionID = loadStoredSessionID();
@@ -989,6 +986,7 @@ Alpine.data("app", () => ({
         if (!this.dcApiAutoAttempt) return false;
         if (!isNativeDCAPIAvailable() || !getBestSupportedProtocol()) return false;
 
+        let received = false;
         try {
             const abortController = new AbortController();
             this._dcAbort = abortController;
@@ -1005,6 +1003,15 @@ Alpine.data("app", () => ({
                 { signal: abortController.signal },
             );
             if (!result) return false;
+            received = true;
+            // OpenID4VP A.4 returns protocol errors in a fulfilled credential.
+            // There is no encrypted presentation to submit on this path.
+            if (result.data?.error) {
+                this.handleResetCancel();
+                if (result.data.error === "access_denied") this.handleDeclined(result.data.error, "");
+                else this.error = result.data.error;
+                return true;
+            }
 
             // result.data is the WALLET's own DC API response payload
             // (returned directly to this page by navigator.credentials.get(),
@@ -1030,14 +1037,17 @@ Alpine.data("app", () => ({
                 this.handleDeclined(submission.error, submission.error_description);
                 return true;
             }
-            if (submission?.redirect_uri) {
-                await this.handleRedirectURI(submission.redirect_uri);
-            } else {
-                this.dcApiVerified = true;
-            }
+            if (!submission?.redirect_uri) throw new Error("Missing verifier result");
+            await this.handleRedirectURI(submission.redirect_uri);
             return true;
         } catch (err) {
-            if (err.name === 'AbortError') return true;
+            // Once the wallet answered, a failed submission is terminal. A QR
+            // fallback would invite another approval of the same transaction.
+            if (received || err.name === 'AbortError') {
+                this.handleResetCancel();
+                if (received) this.error = err.message;
+                return true;
+            }
             console.log("DC API not available or failed, falling back to QR/links:", err.message);
             return false;
         }
@@ -1423,7 +1433,6 @@ Alpine.data("app", () => ({
         this.sessionExpired = false;
         this.declinedError = "";
         this.declinedDescription = "";
-        this.dcApiVerified = false;
         this.credentialAttributes = null;
         this.dcqlQuery = null;
         this.presentationDefinition = null;
