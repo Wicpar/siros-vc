@@ -3,6 +3,7 @@ package apiv1
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -110,8 +111,9 @@ type VerificationDirectPostRequest struct {
 	// the transcript comes from configuration, never from the caller, so a
 	// caller that sets this wrongly only fails its own verification. It
 	// cannot choose what the presentation is checked against.
-	DCAPI     bool   `json:"dc_api" form:"dc_api"`
-	SessionID string `json:"-" form:"-"` // Only the HTTP session cookie can set this.
+	DCAPI             bool   `json:"dc_api" form:"dc_api"`
+	SessionID         string `json:"-" form:"-"` // Set by the HTTP layer.
+	DCAPIRefusalToken string `json:"-" form:"-"`
 }
 
 func (v *VerificationDirectPostRequest) GetKID() (string, error) {
@@ -277,7 +279,9 @@ func (c *Client) VerificationDirectPost(ctx context.Context, req *VerificationDi
 			if err != nil && !errors.Is(err, cache.ErrNoDocuments) {
 				return nil, helpers.NewErrorDetailsWithStatus("temporarily_unavailable", "could not load the DC API session", http.StatusServiceUnavailable)
 			}
-			if session == nil || session.ZkDCAPIOrigin == "" || (req.State != "" && req.State != session.State) {
+			if session == nil || session.ZkDCAPIOrigin == "" || session.DCAPIRefusalToken == "" ||
+				subtle.ConstantTimeCompare([]byte(req.DCAPIRefusalToken), []byte(session.DCAPIRefusalToken)) != 1 ||
+				(req.State != "" && req.State != session.State) {
 				return nil, vpResponseParseError(errors.New("DC API session mismatch"))
 			}
 			return c.recordWalletError(ctx, session, req.Error, req.ErrorDescription)

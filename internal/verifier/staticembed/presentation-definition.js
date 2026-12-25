@@ -233,6 +233,7 @@ const presentationDefinitionSchema = v.object({
     // here or v.object() strips it before anything can read it - absent
     // whenever the DC API is disabled server-side, hence optional.
     dc_api_authorization_request: v.optional(v.string(), ""),
+    dc_api_refusal_token: v.optional(v.string()),
 });
 
 /**
@@ -991,7 +992,7 @@ Alpine.data("app", () => ({
             const abortController = new AbortController();
             this._dcAbort = abortController;
 
-            const sessionID = this.presentationDefinition.session_id;
+            const { session_id: sessionID, dc_api_refusal_token: refusalToken } = this.presentationDefinition;
             // The DC API request, not the link one: response_mode has to
             // follow the delivery channel, and this call is the only channel
             // a dc_api mode is defined for (SUNET/vc#652). Falls back to the
@@ -1023,7 +1024,7 @@ Alpine.data("app", () => ({
             // network on its own), this page is the only thing that has the
             // response in hand, so it must forward it itself before the
             // verifier's backend ever learns the presentation happened.
-            const submission = await this._submitDCAPIResponse(result.data, sessionID);
+            const submission = await this._submitDCAPIResponse(result.data, sessionID, refusalToken);
             if (submission?.declined) {
                 // A refusal reaches this page as a 200, because forwarding
                 // the wallet's error response SUCCEEDED - the request was
@@ -1051,7 +1052,7 @@ Alpine.data("app", () => ({
                 this.error = err.message;
                 return true;
             }
-            if (err.name === 'AbortError') {
+            if (err.name === 'AbortError' || err.name === 'NotAllowedError') {
                 this.handleResetCancel();
                 return true;
             }
@@ -1075,19 +1076,21 @@ Alpine.data("app", () => ({
      *
      * A presentation is encrypted. The server finds its session by the
      * response key. For a plain refusal the server checks the initiating
-     * tab's ID against its own session cookie.
+     * tab's ID and per-interaction token independently of the shared cookie.
      *
      * @param {{response?: string, error?: string}} data
      * @param {string} sessionID
+     * @param {string} [refusalToken]
      * @returns {Promise<{redirect_uri?: string, declined?: boolean, error?: string, error_description?: string} | null>}
      */
-    async _submitDCAPIResponse(data, sessionID) {
+    async _submitDCAPIResponse(data, sessionID, refusalToken) {
         const body = new URLSearchParams();
         if (data.response) {
             body.set("response", data.response);
-        } else if (data.error === "access_denied" && sessionID) {
+        } else if (data.error === "access_denied" && sessionID && refusalToken) {
             body.set("error", data.error);
             body.set("session_id", sessionID);
+            body.set("dc_api_refusal_token", refusalToken);
         } else {
             throw new Error("DC API response is missing the encrypted 'response' payload");
         }
@@ -1503,9 +1506,7 @@ Alpine.data("app", () => ({
             throw new Error(`HTTP error! status: ${response.status}, url: ${url}`);
         }
 
-        const data = await response.json();
-        console.debug(JSON.stringify(data, null, 2));
-        return data;
+        return response.json();
     },
 }));
 

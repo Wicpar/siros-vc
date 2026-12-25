@@ -57,7 +57,7 @@ func (r *recordingStatusChecker) CheckStatus(_ context.Context, ref *revocation.
 }
 
 // issueHandoffMDoc issues a signed mdoc, with a status reference when status is set, as a vp_token.
-func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList, transcript []byte) string {
+func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList, transcript []byte, omitAuth bool) string {
 	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -99,6 +99,9 @@ func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList, transcript []byt
 		WithDeviceKey(deviceKey).
 		WithSessionTranscript(transcript).Build()
 	require.NoError(t, err)
+	if omitAuth {
+		response.Documents[0].DeviceSigned.DeviceAuth = mdoc.DeviceAuthMdoc{}
+	}
 	raw, err := mdoc.EncodeDeviceResponse(response)
 	require.NoError(t, err)
 	return base64.RawURLEncoding.EncodeToString(raw)
@@ -106,6 +109,11 @@ func issueHandoffMDoc(t *testing.T, status *mdoc.MSOStatusList, transcript []byt
 
 // postMDoc sends vpToken through VerificationDirectPost with revocation enabled and fail_open off.
 func postMDoc(t *testing.T, status *mdoc.MSOStatusList, checker *recordingStatusChecker) error {
+	t.Helper()
+	return postHandoff(t, status, checker, "")
+}
+
+func postHandoff(t *testing.T, status *mdoc.MSOStatusList, checker *recordingStatusChecker, dcCase string) error {
 	t.Helper()
 	ctx := t.Context()
 
@@ -134,20 +142,50 @@ func postMDoc(t *testing.T, status *mdoc.MSOStatusList, checker *recordingStatus
 	}
 	authCtx.RequestObjectClientID, authCtx.RequestObjectNonce = authCtx.ClientID, authCtx.Nonce
 	authCtx.ZkResponseURI = "https://verifier.example.com/verification/direct_post"
+	dc := dcCase != ""
+	if dc {
+		client.cfg.Verifier.DigitalCredentials.Enable = true
+		authCtx.ZkDCAPIOrigin = "https://verifier.example.com"
+	}
 	require.NoError(t, client.cacheService.AuthContext.Save(ctx, authCtx))
-	thumbprint, err := client.readerKeyThumbprint(ctx, authCtx, "mdl")
+	thumbprint, err := ephemeralPubJWK.Thumbprint(crypto.SHA256)
 	require.NoError(t, err)
-	transcript, err := mdoc.BuildOID4VPSessionTranscript(authCtx.ClientID, authCtx.Nonce, authCtx.ZkResponseURI, thumbprint)
+	state := authCtx.State
+	var transcript []byte
+	if dc {
+		state = "" // Appendix A has no state echo.
+		origin, nonce := authCtx.ZkDCAPIOrigin, authCtx.Nonce
+		switch dcCase {
+		case "origin":
+			origin = "https://other.example.com"
+		case "nonce":
+			nonce = "other-nonce"
+		case "reader key":
+			thumbprint[0] ^= 1
+		}
+		transcript, err = mdoc.BuildOID4VPDCAPISessionTranscript(origin, nonce, thumbprint)
+	} else {
+		transcript, err = mdoc.BuildOID4VPSessionTranscript(authCtx.ClientID, authCtx.Nonce, authCtx.ZkResponseURI, thumbprint)
+	}
 	require.NoError(t, err)
-	vpToken := issueHandoffMDoc(t, status, transcript)
+	vpToken := issueHandoffMDoc(t, status, transcript, dcCase == "missing device auth")
 
-	body, err := json.Marshal(openid4vp.VPResponse{VPToken: map[string][]string{"mdl": {vpToken}}, State: authCtx.State})
+	body, err := json.Marshal(openid4vp.VPResponse{VPToken: map[string][]string{"mdl": {vpToken}}, State: state})
 	require.NoError(t, err)
 	encrypted, err := jwe.Encrypt(body, jwe.WithKey(jwa.ECDH_ES(), ephemeralPubJWK), jwe.WithContentEncryption(jwa.A256GCM()))
 	require.NoError(t, err)
 
-	_, err = client.VerificationDirectPost(ctx, &VerificationDirectPostRequest{Response: string(encrypted)})
+	_, err = client.VerificationDirectPost(ctx, &VerificationDirectPostRequest{Response: string(encrypted), DCAPI: dc})
 	return err
+}
+
+func TestDCAPIMDocRequiresBoundDeviceAuth(t *testing.T) {
+	require.NoError(t, postHandoff(t, nil, &recordingStatusChecker{}, "valid"))
+	for _, mismatch := range []string{"origin", "nonce", "reader key", "missing device auth"} {
+		t.Run(mismatch, func(t *testing.T) {
+			require.ErrorContains(t, postHandoff(t, nil, &recordingStatusChecker{}, mismatch), "mDOC verification failed")
+		})
+	}
 }
 
 // The status the issuer signed into the MSO must reach the revocation registry,
@@ -215,7 +253,7 @@ func TestOIDCMDocUsesIssuedHandover(t *testing.T) {
 			}
 			transcript, err := mdoc.BuildOID4VPSessionTranscript(ro.ClientID, ro.Nonce, ro.ResponseURI, thumbprint)
 			require.NoError(t, err)
-			token := issueHandoffMDoc(t, nil, transcript)
+			token := issueHandoffMDoc(t, nil, transcript, false)
 			req := &DirectPostRequest{State: ro.State, VPToken: token}
 			if mode == openid4vp.ResponseModeDirectPostJWT {
 				body, err := json.Marshal(openid4vp.VPResponse{State: ro.State, VPToken: map[string][]string{"mdl": {token}}})

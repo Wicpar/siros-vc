@@ -3,6 +3,7 @@ package apiv1
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -663,6 +664,7 @@ type UIInteractionReply struct {
 	// only found out after the user had selected credentials and signed
 	// (SUNET/vc#652).
 	DCAPIAuthorizationRequest string `json:"dc_api_authorization_request,omitempty"`
+	DCAPIRefusalToken         string `json:"dc_api_refusal_token,omitempty"`
 }
 
 // UIInteraction handles front-end interactions, replying with an Authorization Request that contains a Request URI and DCQL query, the latter for UI to show.
@@ -842,6 +844,9 @@ func (c *Client) UIInteraction(ctx context.Context, req *UIInteractionRequest) (
 	// has to read back what was SENT rather than recompute it from a
 	// configuration that may have moved.
 	authorizationContext.ZkResponseURI = responseURI
+	if c.cfg.Verifier.DigitalCredentials.Enable {
+		authorizationContext.DCAPIRefusalToken = rand.Text()
+	}
 	// And the DC API channel's other half. An error here is not fatal:
 	// the object below is only minted when the DC API is in play, and the
 	// verification path falls back to the configuration and reports the
@@ -964,6 +969,7 @@ func (c *Client) UIInteraction(ctx context.Context, req *UIInteractionRequest) (
 	}
 
 	if c.cfg.Verifier.DigitalCredentials.Enable {
+		reply.DCAPIRefusalToken = authorizationContext.DCAPIRefusalToken
 		reply.DCAPIAuthorizationRequest, err = c.dcAPIAuthorizationRequest(ctx, requestObject, authorizationContext)
 		if err != nil {
 			return nil, err
@@ -1052,6 +1058,7 @@ func (c *Client) tryReuseInFlightSession(ctx context.Context, req *UIInteraction
 	// request each time so the in-tab attempt has a valid request_uri; the
 	// existing entry (if any) times out on its own.
 	if c.cfg.Verifier.DigitalCredentials.Enable {
+		reply.DCAPIRefusalToken = authCtx.DCAPIRefusalToken
 		reply.DCAPIAuthorizationRequest, err = c.dcAPIAuthorizationRequest(ctx, requestObject, authCtx)
 		if err != nil {
 			return nil, false, err

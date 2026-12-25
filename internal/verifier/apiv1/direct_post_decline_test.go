@@ -290,13 +290,14 @@ func TestDCAPIPlainDeclineSurvivesReload(t *testing.T) {
 	client, session := declineClient(t, "link-state")
 	client.cfg.Verifier.DigitalCredentials.Enable = true
 	session.ZkDCAPIOrigin = "https://verifier.example.com"
+	session.DCAPIRefusalToken = "first-tab"
 	require.NoError(t, client.cacheService.AuthContext.Save(ctx, session))
 
-	req := &VerificationDirectPostRequest{DCAPI: true, Error: "access_denied", State: session.State}
+	req := &VerificationDirectPostRequest{DCAPI: true, Error: "access_denied", State: session.State, SessionID: session.SessionID, DCAPIRefusalToken: "second-tab"}
 	_, err := client.VerificationDirectPost(ctx, req)
-	require.Error(t, err, "link state alone cannot identify the initiating browser")
+	require.Error(t, err, "a sibling tab cannot decline this session with its own token")
 
-	req.SessionID, req.State = session.SessionID, ""
+	req.DCAPIRefusalToken, req.State = session.DCAPIRefusalToken, ""
 	result, err := client.VerificationDirectPost(ctx, req)
 	require.NoError(t, err)
 	require.True(t, result.Declined)
