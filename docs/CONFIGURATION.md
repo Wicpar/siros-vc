@@ -2350,8 +2350,8 @@ block would make the answer to each depend on the other.
 
 > **Path:** `.verifier.nym_auth.v2`
 
-| Field         | Type     | Description                                                                                                                         | Example          | Default | Required |
-| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------- | -------- |
+| Field         | Type     | Description                                                                                                                      | Example          | Default | Required |
+| ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------- | -------- |
 | `circuit_dir` | `string` | Local directory containing the compressed LFC3 archives. Defaults to /etc/vc/nym-v2 in the verifier image and standalone binary. | `/etc/vc/nym-v2` | -       | No       |
 
 ### `circuits`
