@@ -711,7 +711,6 @@ Alpine.data("app", () => ({
 
         // @ts-ignore
         this.credentialAttributes = {};
-        this.credentialsList = {};
 
         this.dcqlQuery = result.output;
 
@@ -807,6 +806,8 @@ Alpine.data("app", () => ({
     },
 
     handleResetCancel() {
+        this.validations = null;
+        this.redirectUris = null;
         this.credentialAttributes = null;
         this.dcqlQuery = null;
         this.presentationDefinition = null;
@@ -1048,6 +1049,7 @@ Alpine.data("app", () => ({
                 // was lost. Keep the tab's ID for /ui/resume. Never resubmit.
                 this.presentationDefinition = null;
                 this.credentialAttributes = null;
+                this.validations = null;
                 this.redirectUris = null;
                 this.error = err.message;
                 return true;
@@ -1393,15 +1395,12 @@ Alpine.data("app", () => ({
 
     /**
      * Re-materialize the QR / wallet-link screen from a /ui/resume reply.
-     * credentialsList and credentialAttributes are set to the sentinel
-     * empty objects handleSelectPredefinedPresentationDefinition uses, so
-     * the template's x-if chain picks the QR view - full menu state
-     * repopulation happens later when the user presses "Back to menu".
+     * As for a preset, use an empty attribute selection for the QR view.
+     * Keep the credential list loaded at init for the custom request menu.
      *
      * @param {any} data
      */
     restorePendingQRScreen(data) {
-        this.credentialsList = {};
         // @ts-ignore - sentinel, matches handleSelectPredefinedPresentationDefinition
         this.credentialAttributes = {};
         this.dcqlQuery = data.dcql_query || null;
@@ -1429,24 +1428,10 @@ Alpine.data("app", () => ({
 
     /**
      * Return to the preset menu after a completed (or expired) verification.
-     * Clears all flow-specific state and re-fetches metadata so the preset
-     * buttons and credential dropdown repopulate - handleSelectPredefinedPresentationDefinition
-     * clears credentialsList and the custom-credential select would otherwise
-     * come up empty.
+     * Refresh the available presets and credentials.
      */
     async handleBackToMenu() {
-        clearStoredResponseCode();
-        clearStoredSessionID();
-        this.verificationResult = null;
-        this.verificationExpired = false;
-        this.sessionExpired = false;
-        this.declinedError = "";
-        this.declinedDescription = "";
-        this.credentialAttributes = null;
-        this.dcqlQuery = null;
-        this.presentationDefinition = null;
-        this.redirectUris = null;
-        this.validations = null;
+        this.handleResetCancel();
         this.error = null;
         if (this.notifyEventSource) {
             this.notifyEventSource.close();
