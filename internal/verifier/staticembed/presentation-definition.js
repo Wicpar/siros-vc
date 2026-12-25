@@ -1091,6 +1091,11 @@ Alpine.data("app", () => ({
             body.set("response", data.response);
         } else if (data.error === "access_denied" && sessionID && refusalToken) {
             body.set("error", data.error);
+            if (typeof data.state === "string") body.set("state", data.state);
+            // An optional explanation beyond the session limit must not prevent a refusal.
+            if (typeof data.error_description === "string" && data.error_description.length <= 512) {
+                body.set("error_description", data.error_description);
+            }
             body.set("session_id", sessionID);
             body.set("dc_api_refusal_token", refusalToken);
         } else {
