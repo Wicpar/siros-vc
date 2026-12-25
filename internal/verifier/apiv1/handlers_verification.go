@@ -111,7 +111,7 @@ type VerificationDirectPostRequest struct {
 	// caller that sets this wrongly only fails its own verification. It
 	// cannot choose what the presentation is checked against.
 	DCAPI     bool   `json:"dc_api" form:"dc_api"`
-	SessionID string `json:"-"` // Set by HTTP layer if same-device flow
+	SessionID string `json:"-" form:"-"` // Only the HTTP session cookie can set this.
 }
 
 func (v *VerificationDirectPostRequest) GetKID() (string, error) {
@@ -190,6 +190,11 @@ func (c *Client) directPostError(ctx context.Context, code, description, state s
 			"the session could not be looked up; retry", http.StatusServiceUnavailable)
 	}
 
+	return c.recordWalletError(ctx, authCtx, code, description)
+}
+
+func (c *Client) recordWalletError(ctx context.Context, authCtx *cache.AuthorizationContext, code, description string) (*VerificationDirectPostResponse, error) {
+	state := authCtx.State
 	if sessionExpired(authCtx) {
 		c.log.Info("direct_post error response for an expired session", "state", state, "error", code)
 		return nil, ErrSessionExpired
@@ -264,6 +269,19 @@ func (c *Client) VerificationDirectPost(ctx context.Context, req *VerificationDi
 	// ephemeral key, the decryption - is looking for something that was
 	// never sent.
 	if req.Error != "" && req.Response == "" {
+		if req.DCAPI {
+			if req.Error != "access_denied" || !c.cfg.Verifier.DigitalCredentials.Enable || req.SessionID == "" {
+				return nil, vpResponseParseError(errors.New("unexpected DC API refusal"))
+			}
+			session, err := c.cacheService.AuthContext.GetSnapshot(ctx, &cache.AuthorizationContext{SessionID: req.SessionID})
+			if err != nil && !errors.Is(err, cache.ErrNoDocuments) {
+				return nil, helpers.NewErrorDetailsWithStatus("temporarily_unavailable", "could not load the DC API session", http.StatusServiceUnavailable)
+			}
+			if session == nil || session.ZkDCAPIOrigin == "" || (req.State != "" && req.State != session.State) {
+				return nil, vpResponseParseError(errors.New("DC API session mismatch"))
+			}
+			return c.recordWalletError(ctx, session, req.Error, req.ErrorDescription)
+		}
 		return c.directPostError(ctx, req.Error, req.ErrorDescription, req.State)
 	}
 
@@ -333,11 +351,10 @@ func (c *Client) VerificationDirectPost(ctx context.Context, req *VerificationDi
 		}
 	}
 	if encryptedError.Error != "" {
-		state := encryptedError.State
 		if req.DCAPI {
-			state = authCtx.State
+			return c.recordWalletError(ctx, authCtx, encryptedError.Error, encryptedError.ErrorDescription)
 		}
-		return c.directPostError(ctx, encryptedError.Error, encryptedError.ErrorDescription, state)
+		return c.directPostError(ctx, encryptedError.Error, encryptedError.ErrorDescription, encryptedError.State)
 	}
 
 	var vpResponse openid4vp.VPResponse

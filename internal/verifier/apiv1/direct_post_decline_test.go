@@ -285,6 +285,27 @@ func TestUIResumeReportsADeclinedSession(t *testing.T) {
 	assert.Empty(t, reply.ResponseCode, "a declined session has no response code")
 }
 
+func TestDCAPIPlainDeclineSurvivesReload(t *testing.T) {
+	ctx := t.Context()
+	client, session := declineClient(t, "link-state")
+	client.cfg.Verifier.DigitalCredentials.Enable = true
+	session.ZkDCAPIOrigin = "https://verifier.example.com"
+	require.NoError(t, client.cacheService.AuthContext.Save(ctx, session))
+
+	req := &VerificationDirectPostRequest{DCAPI: true, Error: "access_denied", State: session.State}
+	_, err := client.VerificationDirectPost(ctx, req)
+	require.Error(t, err, "link state alone cannot identify the initiating browser")
+
+	req.SessionID, req.State = session.SessionID, ""
+	result, err := client.VerificationDirectPost(ctx, req)
+	require.NoError(t, err)
+	require.True(t, result.Declined)
+	resume, err := client.UIResume(ctx, session.SessionID)
+	require.NoError(t, err)
+	require.Equal(t, UIResumeDeclined, resume.Status)
+	require.Empty(t, resume.AuthorizationRequest)
+}
+
 // A declined context has been answered. Handing it to a fresh
 // interaction would reuse the state and nonce the user just refused, and
 // the decline recorded on it would then describe a request nobody made.

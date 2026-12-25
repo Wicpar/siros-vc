@@ -991,6 +991,7 @@ Alpine.data("app", () => ({
             const abortController = new AbortController();
             this._dcAbort = abortController;
 
+            const sessionID = this.presentationDefinition.session_id;
             // The DC API request, not the link one: response_mode has to
             // follow the delivery channel, and this call is the only channel
             // a dc_api mode is defined for (SUNET/vc#652). Falls back to the
@@ -1005,11 +1006,11 @@ Alpine.data("app", () => ({
             if (!result) return false;
             received = true;
             // OpenID4VP A.4 returns protocol errors in a fulfilled credential.
-            // There is no encrypted presentation to submit on this path.
-            if (result.data?.error) {
+            // Persist access_denied just like an encrypted refusal so a
+            // reload can recover the same outcome through /ui/resume.
+            if (result.data?.error && result.data.error !== "access_denied") {
                 this.handleResetCancel();
-                if (result.data.error === "access_denied") this.handleDeclined(result.data.error, "");
-                else this.error = result.data.error;
+                this.error = result.data.error;
                 return true;
             }
 
@@ -1022,7 +1023,7 @@ Alpine.data("app", () => ({
             // network on its own), this page is the only thing that has the
             // response in hand, so it must forward it itself before the
             // verifier's backend ever learns the presentation happened.
-            const submission = await this._submitDCAPIResponse(result.data);
+            const submission = await this._submitDCAPIResponse(result.data, sessionID);
             if (submission?.declined) {
                 // A refusal reaches this page as a 200, because forwarding
                 // the wallet's error response SUCCEEDED - the request was
@@ -1041,11 +1042,17 @@ Alpine.data("app", () => ({
             await this.handleRedirectURI(submission.redirect_uri);
             return true;
         } catch (err) {
-            // Once the wallet answered, a failed submission is terminal. A QR
-            // fallback would invite another approval of the same transaction.
-            if (received || err.name === 'AbortError') {
+            if (received) {
+                // The server may have committed the result before the reply
+                // was lost. Keep the tab's ID for /ui/resume. Never resubmit.
+                this.presentationDefinition = null;
+                this.credentialAttributes = null;
+                this.redirectUris = null;
+                this.error = err.message;
+                return true;
+            }
+            if (err.name === 'AbortError') {
                 this.handleResetCancel();
-                if (received) this.error = err.message;
                 return true;
             }
             console.log("DC API not available or failed, falling back to QR/links:", err.message);
@@ -1066,25 +1073,24 @@ Alpine.data("app", () => ({
      * session/state cache namespace; submitting there for a session created
      * via `/ui/interaction` fails with "session not found".
      *
-     * This endpoint only ever accepts one shape: `{ response: "<jwe-compact>" }`
-     * (`UIInteraction` always requests an encrypted response - see its
-     * `response_mode` doc comment, which now mints `dc_api.jwt` whenever DC
-     * API is enabled so the wallet actually encrypts). `state` is never
-     * submitted alongside the ciphertext; the server recovers it by
-     * decrypting the JWE and reading the `state` claim from the plaintext,
-     * which is where the session lookup actually happens
-     * (`VerificationDirectPost`) - there is no unencrypted `vp_token`/
-     * `presentation_submission` fallback shape on this endpoint to forward.
+     * A presentation is encrypted. The server finds its session by the
+     * response key. For a plain refusal the server checks the initiating
+     * tab's ID against its own session cookie.
      *
-     * @param {{response?: string}} data
-     * @returns {Promise<{redirect_uri?: string} | null>}
+     * @param {{response?: string, error?: string}} data
+     * @param {string} sessionID
+     * @returns {Promise<{redirect_uri?: string, declined?: boolean, error?: string, error_description?: string} | null>}
      */
-    async _submitDCAPIResponse(data) {
-        if (!data.response) {
+    async _submitDCAPIResponse(data, sessionID) {
+        const body = new URLSearchParams();
+        if (data.response) {
+            body.set("response", data.response);
+        } else if (data.error === "access_denied" && sessionID) {
+            body.set("error", data.error);
+            body.set("session_id", sessionID);
+        } else {
             throw new Error("DC API response is missing the encrypted 'response' payload");
         }
-        const body = new URLSearchParams();
-        body.set("response", data.response);
         // Tells the verifier this came back inside a
         // navigator.credentials.get call, so it recomputes the mdoc session
         // transcript with the DC API handover (origin-bound) rather than the
@@ -1367,7 +1373,7 @@ Alpine.data("app", () => ({
      * as the refusal having been withdrawn.
      *
      * It is cleared by the two things that end the session for this
-     * browser instead: "Back to menu" (handleResetCancel) and the
+     * browser instead: "Back to menu" (handleBackToMenu) and the
      * expiry branch of resumeFromSessionID, which runs once the verifier
      * stops answering for the session at all.
      *

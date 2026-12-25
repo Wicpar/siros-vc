@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/sirosfoundation/siros-vc/internal/helpers"
+	"github.com/sirosfoundation/siros-vc/internal/httphelpers"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/apiv1"
 
 	"github.com/gin-contrib/sessions"
@@ -59,6 +61,7 @@ func (s *Service) endpointVerificationRequestObject(ctx context.Context, c *gin.
 //	@Param			error_description	formData	string	false	"Why it refused"
 //	@Param			state				formData	string	false	"The request's state"
 //	@Param			dc_api				formData	boolean	false	"The response arrived through the Digital Credentials API"
+//	@Param			session_id			formData	string	false	"For a plain DC API refusal, the initiating tab's session ID"
 //	@Router			/verification/direct_post [post]
 func (s *Service) endpointVerificationDirectPost(ctx context.Context, c *gin.Context) (any, error) {
 	s.log.Debug("endpointVerificationDirectPost called")
@@ -74,6 +77,16 @@ func (s *Service) endpointVerificationDirectPost(ctx context.Context, c *gin.Con
 	if sessionID, ok := session.Get("session_id").(string); ok && sessionID != "" {
 		request.SessionID = sessionID
 		s.log.Debug("endpointVerificationDirectPost", "same_device_flow", true, "session_id", sessionID)
+	}
+
+	// A plain DC API refusal has no response key. Require the initiating
+	// tab and the verifier's session cookie to agree on a same-origin POST.
+	if request.DCAPI && request.Response == "" && request.Error != "" {
+		if request.SessionID == "" || c.PostForm("session_id") != request.SessionID ||
+			!httphelpers.SameOriginWrite(c, s.cfg.Verifier.PublicURL) {
+			return nil, helpers.NewErrorDetailsWithStatus("invalid_request",
+				"the DC API refusal must come from the initiating browser session", http.StatusBadRequest)
+		}
 	}
 
 	reply, err := s.apiv1.VerificationDirectPost(ctx, request)

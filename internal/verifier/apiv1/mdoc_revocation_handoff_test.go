@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirosfoundation/siros-vc/internal/verifier/cache"
 	"github.com/sirosfoundation/siros-vc/internal/verifier/notify"
+	"github.com/sirosfoundation/siros-vc/pkg/cache"
 	"github.com/sirosfoundation/siros-vc/pkg/logger"
 	"github.com/sirosfoundation/siros-vc/pkg/mdoc"
 	"github.com/sirosfoundation/siros-vc/pkg/model"
@@ -179,6 +180,56 @@ func TestVerificationDirectPost_MDocRevocationHandoff(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "has been "+status.String())
 			require.Len(t, checker.refs, 1)
+		})
+	}
+}
+
+// Build the device signature from the issued wallet request, independently
+// of the relying party's client ID, nonce and redirect URI.
+func TestOIDCMDocUsesIssuedHandover(t *testing.T) {
+	for _, mode := range []string{openid4vp.ResponseModeDirectPost, openid4vp.ResponseModeDirectPostJWT} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			client := newSigningTestClient(t)
+			client.trustEvaluator = trust.NewAllowAllEvaluator()
+			client.cfg.Verifier.Inbound.OpenID4VP = &model.OpenID4VPConfig{ResponseMode: mode}
+			session := &cache.AuthorizationContext{
+				SessionID: "oidc-mdoc", ClientID: "rp", Nonce: "rp-nonce", State: "rp-state",
+				RequestObjectClientID: testRequestObjectClientID, RequestObjectNonce: "wallet-challenge",
+				RedirectURI: "https://rp.example.org/cb", Scopes: []string{"openid", "mdl"},
+				Status: cache.SessionStatusPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute).Unix(),
+				DCQLQuery: &openid4vp.DCQL{Credentials: []openid4vp.CredentialQuery{{
+					ID: "mdl", Format: openid4vp.FormatMsoMdoc,
+					Meta: openid4vp.MetaQuery{DoctypeValue: "org.iso.18013.5.1.mDL"},
+				}}},
+			}
+			require.NoError(t, client.cacheService.AuthContext.Create(ctx, session))
+			_, err := client.GetOIDCRequestObject(ctx, &GetRequestObjectRequest{SessionID: session.SessionID})
+			require.NoError(t, err)
+			ro, err := client.GetRequestObject(ctx, session.SessionID)
+			require.NoError(t, err)
+			var thumbprint []byte
+			if mode == openid4vp.ResponseModeDirectPostJWT {
+				thumbprint, err = ro.ClientMetadata.JWKS.Keys[0].Thumbprint(crypto.SHA256)
+				require.NoError(t, err)
+			}
+			transcript, err := mdoc.BuildOID4VPSessionTranscript(ro.ClientID, ro.Nonce, ro.ResponseURI, thumbprint)
+			require.NoError(t, err)
+			token := issueHandoffMDoc(t, nil, transcript)
+			req := &DirectPostRequest{State: ro.State, VPToken: token}
+			if mode == openid4vp.ResponseModeDirectPostJWT {
+				body, err := json.Marshal(openid4vp.VPResponse{State: ro.State, VPToken: map[string][]string{"mdl": {token}}})
+				require.NoError(t, err)
+				enc, err := jwe.Encrypt(body, jwe.WithKey(jwa.ECDH_ES(), ro.ClientMetadata.JWKS.Keys[0]), jwe.WithContentEncryption(jwa.A256GCM()))
+				require.NoError(t, err)
+				req = &DirectPostRequest{Response: string(enc)}
+			}
+			_, err = client.ProcessDirectPost(ctx, req)
+			require.NoError(t, err)
+			stored, err := client.cacheService.AuthContext.GetByID(ctx, session.SessionID)
+			require.NoError(t, err)
+			require.NotEmpty(t, stored.Code)
+			require.Equal(t, "Andersson", stored.VerifiedClaims["family_name"])
 		})
 	}
 }
