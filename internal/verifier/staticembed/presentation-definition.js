@@ -361,6 +361,9 @@ function cleanUnresolvedMarkers(value) {
 // localStorage) so it is tab-scoped and cleared on tab close, matching the
 // lifetime of an in-flight wallet interaction.
 const SESSION_STORAGE_KEY = "vc.verifier.session_id";
+// Once a wallet answers, its session can recover an outcome but cannot
+// be reused for another interaction or offered as a QR code.
+const ANSWERED_SESSION_KEY = "vc.verifier.answered_session_id";
 // RESPONSE_CODE_STORAGE_KEY carries the response_code of the last completed
 // verification across F5 reloads so the result stays on screen instead of
 // snapping back to the preset menu. The server's credential cache is the
@@ -368,19 +371,20 @@ const SESSION_STORAGE_KEY = "vc.verifier.session_id";
 const RESPONSE_CODE_STORAGE_KEY = "vc.verifier.response_code";
 
 /** @returns {string} */
-function loadStoredSessionID() {
+function loadStoredSessionID(key = SESSION_STORAGE_KEY) {
     try {
-        return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? "";
+        return window.sessionStorage.getItem(key) ?? "";
     } catch {
         return "";
     }
 }
 
 /** @param {string} id */
-function storeSessionID(id) {
+function storeSessionID(id, key = SESSION_STORAGE_KEY) {
     try {
         if (id) {
-            window.sessionStorage.setItem(SESSION_STORAGE_KEY, id);
+            clearStoredSessionID();
+            window.sessionStorage.setItem(key, id);
         }
     } catch {
         // sessionStorage may be blocked (private mode, disabled by policy).
@@ -393,6 +397,7 @@ function storeSessionID(id) {
 function clearStoredSessionID() {
     try {
         window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        window.sessionStorage.removeItem(ANSWERED_SESSION_KEY);
     } catch {
         // Same as storeSessionID.
     }
@@ -564,8 +569,8 @@ Alpine.data("app", () => ({
     /** @type {PresentationDefinition | null} */
     presentationDefinition: null,
 
-    /** @type {Record<string, string> | null} */
-    redirectUris: null,
+    /** @type {Record<string, string>} */
+    redirectUris: {},
 
     /** @type {EventSource | null} */
     notifyEventSource: null,
@@ -632,7 +637,7 @@ Alpine.data("app", () => ({
         // Resume a mid-flow session: either the QR screen the user left
         // behind, or the already-complete response_code if the wallet
         // answered while we were reloading.
-        const storedSessionID = loadStoredSessionID();
+        const storedSessionID = loadStoredSessionID(ANSWERED_SESSION_KEY) || loadStoredSessionID();
         if (storedSessionID) {
             await this.resumeFromSessionID(storedSessionID);
         }
@@ -645,7 +650,7 @@ Alpine.data("app", () => ({
             await this.loadVerificationResult(storedCode);
             return;
         }
-        const storedSessionID = loadStoredSessionID();
+        const storedSessionID = loadStoredSessionID(ANSWERED_SESSION_KEY) || loadStoredSessionID();
         if (!storedSessionID) return;
         // Close the SSE connection that outlived the navigation but may be
         // in an inconsistent state; resumeFromSessionID / _setupFallbackFlow
@@ -805,12 +810,16 @@ Alpine.data("app", () => ({
         }
     },
 
-    handleResetCancel() {
+    _clearRequest() {
         this.validations = null;
-        this.redirectUris = null;
+        this.redirectUris = {};
         this.credentialAttributes = null;
         this.dcqlQuery = null;
         this.presentationDefinition = null;
+    },
+
+    handleResetCancel() {
+        this._clearRequest();
         this.verificationResult = null;
         this.verificationExpired = false;
         this.sessionExpired = false;
@@ -950,6 +959,7 @@ Alpine.data("app", () => ({
             );
 
             this.presentationDefinition = v.parse(presentationDefinitionSchema, res);
+            clearStoredResponseCode();
             storeSessionID(this.presentationDefinition.session_id);
 
             // Configure the DC API polyfill with server-side session info
@@ -1007,6 +1017,8 @@ Alpine.data("app", () => ({
             );
             if (!result) return false;
             received = true;
+            storeSessionID(sessionID, ANSWERED_SESSION_KEY);
+            this._clearRequest();
             // OpenID4VP A.4 returns protocol errors in a fulfilled credential.
             // Persist access_denied just like an encrypted refusal so a
             // reload can recover the same outcome through /ui/resume.
@@ -1047,10 +1059,6 @@ Alpine.data("app", () => ({
             if (received) {
                 // The server may have committed the result before the reply
                 // was lost. Keep the tab's ID for /ui/resume. Never resubmit.
-                this.presentationDefinition = null;
-                this.credentialAttributes = null;
-                this.validations = null;
-                this.redirectUris = null;
                 this.error = err.message;
                 return true;
             }
@@ -1153,7 +1161,6 @@ Alpine.data("app", () => ({
             uri.search = presDefURI.search;
             uri.hash = presDefURI.hash;
 
-            if (!this.redirectUris) this.redirectUris = {};
             this.redirectUris[`Open with ${label}`] = uri.toString();
         }
     },
@@ -1253,6 +1260,11 @@ Alpine.data("app", () => ({
      * @param {string} responseCode
      */
     async loadVerificationResult(responseCode) {
+        this._clearRequest();
+        if (this.notifyEventSource) {
+            this.notifyEventSource.close();
+            this.notifyEventSource = null;
+        }
         const url = new URL("/ui/result", baseUrl);
         url.searchParams.set("response_code", responseCode);
         let res;
@@ -1287,10 +1299,6 @@ Alpine.data("app", () => ({
             return;
         }
         this.loading = false;
-        if (this.notifyEventSource) {
-            this.notifyEventSource.close();
-            this.notifyEventSource = null;
-        }
     },
 
     /**
@@ -1348,6 +1356,10 @@ Alpine.data("app", () => ({
             return;
         }
         if (data.status === "pending" && typeof data.authorization_request === "string" && data.authorization_request) {
+            if (sessionID === loadStoredSessionID(ANSWERED_SESSION_KEY)) {
+                this.error = "The verifier has not confirmed the wallet response. Reload to check again.";
+                return;
+            }
             this.restorePendingQRScreen(data);
             return;
         }
@@ -1365,8 +1377,7 @@ Alpine.data("app", () => ({
     handleSessionExpired() {
         this.notifyEventSource = null;
         clearStoredSessionID();
-        this.presentationDefinition = null;
-        this.redirectUris = null;
+        this._clearRequest();
         this.sessionExpired = true;
     },
 
@@ -1392,8 +1403,7 @@ Alpine.data("app", () => ({
      */
     handleDeclined(error, description) {
         this.notifyEventSource = null;
-        this.presentationDefinition = null;
-        this.redirectUris = null;
+        this._clearRequest();
         this.declinedError = error || "access_denied";
         this.declinedDescription = description || "";
     },
